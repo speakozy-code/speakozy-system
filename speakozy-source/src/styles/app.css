@@ -556,3 +556,13 @@ input,select,textarea{border-radius:11px}
 .archive-focused{outline-color:#12ce90;box-shadow:0 0 0 4px rgba(18,206,144,.16)}
 .teacher-sessions-table th{background:#f5f7fa;color:#475467}
 @media(max-width:800px){.metric-card strong{font-size:24px}.page-head h1{font-size:23px}}
+/* Marketing on phones */
+.marketing-comparison__sources .tag,.marketing-chart .tag{white-space:normal;height:auto;line-height:1.5;text-align:start}
+.marketing-chart__track i{background:#12ce90!important}
+@media(max-width:800px){
+  .marketing-comparison .teacher-sessions-wrap .daily-sessions-table{min-width:0;width:100%;table-layout:auto}
+  .marketing-comparison .daily-sessions-table th,.marketing-comparison .daily-sessions-table td{min-width:0!important;padding:8px 6px;font-size:12px;white-space:normal;word-break:break-word}
+  .marketing-comparison__filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .marketing-comparison__filters .field,.marketing-comparison__filters select{width:100%;min-width:0;max-width:none}
+  .marketing-chart__head{align-items:flex-start;flex-direction:column;gap:2px}
+}
