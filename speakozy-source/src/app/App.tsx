@@ -1737,6 +1737,9 @@ function archiveRelatedLeads(data: AcademyData, student: Student, stamp = Date.n
 }
 
 function isListedInFormerCustomers(student: Student, data: AcademyData): boolean {
+  // A student who is really studying now (running group or Private) is never hidden from it;
+  // any copy outside (former customers / next round / leads) is the one that gets hidden.
+  if (isActiveStudentEnrollment(student, data)) return false;
   return data.m.some((copy) => copy.movedToTab === "renewals" && copy.copiedFromStudentId === student.id);
 }
 
