@@ -552,6 +552,8 @@ try {
   assert.equal(endedPrivateWithoutPlace("ep-group", { ...endedPrivateData, l: [{ id: "ep-lead", profileId: "ep-profile", n: "Private ended", ph: endedPrivateStudent.ph }] }), false, "once the person is a lead it is listed there, not duplicated in Private");
   assert.equal(endedPrivateWithoutPlace("ep-group", { ...endedPrivateData, m: [endedPrivateStudent, { ...endedPrivateStudent, id: "ep-copy", copiedFromStudentId: "ep-student", movedToTab: "renewals", formerAt: 1 }] }), false, "once copied to former customers it is listed there");
   assert.equal(endedPrivateWithoutPlace("ep-group", { ...endedPrivateData, g: [{ ...endedPrivate, e: "2099-01-01" }] }), false, "a running Private is not an ended record");
+  assert.equal(endedPrivateWithoutPlace("ep-group", { ...endedPrivateData, l: [{ id: "other-lead", n: "Someone Else", ph: endedPrivateStudent.ph }] }), true, "a different person sharing the phone must not hide this Private student");
+  assert.equal(endedPrivateWithoutPlace("ep-group", { ...endedPrivateData, l: [{ id: "same-lead", n: "Private", ph: endedPrivateStudent.ph }] }), false, "same phone and same first name is the same person");
   const journeyData = { ...autoFormerLive, m: [{ ...autoFormerSource, lv: "paid" }, liveSameProfile, { ...autoFormerSource, id: "jr-copy", copiedFromStudentId: autoFormerSource.id, movedToTab: "renewals", formerAt: 123, autoFormerCustomer: true }], l: [{ id: "jr-lead", profileId: autoFormerSource.profileId, n: "j", ph: autoFormerSource.ph, ts: 5 }] };
   const journey = studentJourney(autoFormerSource, journeyData);
   assert.deepEqual(journey.enrollments.map((item) => item.status).sort(), ["finished", "running"], "journey lists both the finished and the running enrollment");
