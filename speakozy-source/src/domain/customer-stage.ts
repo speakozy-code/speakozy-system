@@ -106,10 +106,29 @@ export function findLiveDuplicates(data: AcademyData): LiveDuplicate[] {
  * An ended Private whose student has no other place (no live lead, no former-customer copy,
  * no running enrollment). Such a record must stay visible in the Private tab instead of vanishing.
  */
+/** Same person by record links or an explicit student code, or same phone AND a matching name. A shared or wrong phone alone is not enough. */
+export function strongSamePerson(first: PersonRecord, second: PersonRecord): boolean {
+  const firstIds = [first.profileId, first.id, first.movedToLeadId, first.movedFromStudentId, first.copiedFromStudentId].filter(Boolean);
+  const secondIds = [second.profileId, second.id, second.movedToLeadId, second.movedFromStudentId, second.copiedFromStudentId].filter(Boolean);
+  if (firstIds.some((id) => secondIds.includes(id))) return true;
+  const firstCode = String((first as { studentCode?: string }).studentCode ?? "").trim().toLocaleUpperCase();
+  const secondCode = String((second as { studentCode?: string }).studentCode ?? "").trim().toLocaleUpperCase();
+  if (firstCode && firstCode === secondCode) return true;
+  const a = normalise(first.n).split(/\s+/)[0] ?? "";
+  const b = normalise(second.n).split(/\s+/)[0] ?? "";
+  return Boolean(a && b && a === b) && samePerson({ ph: first.ph } as PersonRecord, { ph: second.ph } as PersonRecord);
+}
+
+/** Does this exact person (not just someone sharing the phone) have a current place somewhere else? */
+function hasOwnPlaceElsewhere(student: Student, data: AcademyData): boolean {
+  if (live(data.m).some((other) => other.id !== student.id && strongSamePerson(student, other) && (isActiveStudentEnrollment(other, data) || other.movedToTab === "renewals"))) return true;
+  return live(data.l ?? []).some((lead) => !lead.convertedStudentId && strongSamePerson(student, lead));
+}
+
 export function endedPrivateWithoutPlace(groupId: string, data: AcademyData): boolean {
   const group = data.g.find((item) => item.id === groupId);
   if (!group || group.x || !group.p) return false;
-  return live(data.m).some((student) => student.g === groupId && !student.movedToTab && !isActiveStudentEnrollment(student, data) && customerStage(student, data) === "none");
+  return live(data.m).some((student) => student.g === groupId && !student.movedToTab && !isActiveStudentEnrollment(student, data) && !hasOwnPlaceElsewhere(student, data));
 }
 
 /** Partial phone search: ignores spaces, "+", dashes, Arabic digits and the leading 0 / country code differences (0112159 finds +20 11 21592661). */
