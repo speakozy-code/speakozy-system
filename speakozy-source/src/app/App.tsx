@@ -1775,6 +1775,8 @@ function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next"
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState("");
+  const [levelFilter, setLevelFilter] = useState("");
+  const levelOk = (value?: string) => !levelFilter || (levelFilter === "none" ? !levelKey(value) : levelKey(value) === levelKey(levelFilter));
   const title = bucket === "next" ? "عملاء الراوند الجاي" : "الليدز";
   const queryDigits = personPhone(query);
   const matchesCustomerQuery = (name: string, phone: string, extra = "", code = "") => `${name} ${phone} ${extra}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())
@@ -1790,16 +1792,18 @@ function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next"
   const visibleFormerRows = formerRows
     .filter((student) => !statusFilter || leadFollowupValue(student) === statusFilter)
     .filter((student) => !sourceFilter || student.source === sourceFilter)
+    .filter((student) => levelOk(student.lv))
     .filter((student) => matchesCustomerQuery(student.n ?? "", student.ph ?? "", `${student.source ?? ""} ${student.sourceOther ?? ""}`, studentCodeFor(student)));
   const leads = sortLeads(leadPool
     .filter((lead) => leadBucket(lead) === bucket)
     .filter((lead) => !statusFilter || lead.followupCat === statusFilter)
     .filter((lead) => !sourceFilter || lead.source === sourceFilter)
+    .filter((lead) => levelOk(lead.lv))
     .filter((lead) => matchesCustomerQuery(lead.n ?? "", lead.ph ?? "", `${lead.lv ?? ""} ${lead.nt ?? ""} ${lead.followupReason ?? ""} ${lead.source ?? ""} ${lead.sourceOther ?? ""}`, studentCodeFor(lead))));
   const totalCount = leads.length + visibleFormerRows.length;
   return <><PageHead title={title} description={bucket === "next" ? "عملاء الراوند الجاي، ويظهر هنا أيضًا العملاء السابقون الذين لم يجددوا." : "إدارة الليدز وتصنيف المتابعة والمستوى المطلوب من قائمة واحدة."} actions={<><CopyAllNumbersButton phones={[...visibleFormerRows.map((student) => student.ph), ...leads.map((lead) => lead.ph)]} /><button className="btn" onClick={() => setShowForm((open) => !open)}><Plus size={16} />إضافة عميل</button></>} />
     {showForm && <LeadForm initialBucket={bucket} data={data} onClose={() => setShowForm(false)} commit={commit} />}
-    <section className="section"><div className="toolbar"><input className="search-input" placeholder="بحث بالاسم أو الرقم أو المستوى" value={query} onChange={(event) => setQuery(event.target.value)} /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">كل التصنيفات</option>{LEAD_FOLLOWUP_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select><select aria-label="فلترة حسب المصدر" value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)}><option value="">كل المصادر</option>{STUDENT_SOURCES.map((item) => <option key={item}>{item}</option>)}</select><span className="tag tag--muted">{totalCount} عنصر</span></div>
+    <section className="section"><div className="toolbar"><input className="search-input" placeholder="بحث بالاسم أو الرقم أو المستوى" value={query} onChange={(event) => setQuery(event.target.value)} /><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">كل التصنيفات</option>{LEAD_FOLLOWUP_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select><select aria-label="فلترة حسب المصدر" value={sourceFilter} onChange={(event) => setSourceFilter(event.target.value)}><option value="">كل المصادر</option>{STUDENT_SOURCES.map((item) => <option key={item}>{item}</option>)}</select><select aria-label="المستوى" value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}><option value="">كل المستويات</option>{LEVELS.map((item) => <option key={item} value={item}>{item}</option>)}<option value="none">بدون مستوى</option></select><span className="tag tag--muted">{totalCount} عنصر</span></div>
       <div className="former-customer-list">{visibleFormerRows.map((student) => <FormerCustomerCard key={`former-${student.id}`} student={student} data={data} commit={commit} canEdit />)}</div>
       <div className="card-list">{leads.map((lead, index) => <LeadCard key={lead.id} lead={lead} data={data} commit={commit} toneIndex={index} />)}{totalCount === 0 && <div className="empty">لا توجد عناصر في هذه القائمة.</div>}</div>
     </section></>;
