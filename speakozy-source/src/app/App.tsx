@@ -25,17 +25,17 @@ interface TabDefinition { id: Tab; label: string; icon: ElementType; owner?: boo
 const TABS: TabDefinition[] = [
   { id: "home", label: "الرئيسية", icon: LayoutDashboard },
   { id: "report", label: "تقرير اليوم", icon: ClipboardCheck },
-  { id: "groups", label: "المجموعات والراوندات", icon: UsersRound },
+  { id: "attendance", label: "الحضور", icon: ListChecks },
+  { id: "groups", label: "الجروبات", icon: UsersRound },
   { id: "private", label: "البرايفت", icon: LockKeyhole },
-  { id: "scripts", label: "سكريبتات", icon: MessageSquare },
-  { id: "next", label: "عملاء الراوند الجاي", icon: CalendarDays },
+  { id: "next", label: "الراوند الجاي", icon: CalendarDays },
   { id: "leads", label: "الليدز", icon: UserRoundIcon },
-  { id: "attendance", label: "الحضور والغياب", icon: ListChecks },
   { id: "teachers", label: "المدرسين", icon: CalendarDays },
-  { id: "finance", label: "الإيرادات والمصروفات", icon: DollarSign, owner: true },
-  { id: "retention", label: "الريتينشن", icon: BarChart3 },
-  { id: "security", label: "الأمان والنسخ", icon: ShieldCheck },
-  { id: "marketing", label: "إحصائيات التسويق", icon: BarChart3, owner: true }
+  { id: "finance", label: "المالية", icon: DollarSign, owner: true },
+  { id: "retention", label: "التجديدات", icon: BarChart3 },
+  { id: "marketing", label: "التسويق", icon: BarChart3, owner: true },
+  { id: "scripts", label: "السكريبتات", icon: MessageSquare },
+  { id: "security", label: "الأمان والنسخ", icon: ShieldCheck }
 ];
 
 function UserRoundIcon(props: React.ComponentProps<typeof Users>) { return <Users {...props} />; }
@@ -855,7 +855,7 @@ function GroupOccupancyPanel({ data, onTab }: { data: AcademyData; onTab: (tab: 
     return <div className={`occupancy-row ${full ? "group-capacity--full" : near || low ? "group-capacity--near" : ""}`} key={group.id}><div><strong>{groupLabel(group)}</strong><small>{capacity ? `${count} من ${capacity} · ${remaining === 0 ? "مكتمل" : `متاح ${remaining} مقعد`}` : `${count} طالب · لم تُحدد سعة الجروب`}{low ? " · عدد طلاب قليل" : near ? " · قرب الامتلاء" : ""}</small></div><div className="group-capacity__track">{capacity > 0 ? <span style={{ width: `${Math.min(100, Math.round(count / capacity * 100))}%` }} /> : <span style={{ width: "0%" }} />}</div></div>;
   })}</div>{rows.length > 20 && <div className="notice">يعرض أول 20 جروبًا حسب الأولوية؛ افتح إدارة الجروبات لرؤية الباقي.</div>}</> : <div className="empty">لا توجد جروبات نشطة حاليًا.</div>}</section>;
 }
-function QuickAction({ icon: Icon, title, description, onClick }: { icon: typeof Users; title: string; description: string; onClick: () => void }) { return <button className="entity-card" onClick={onClick}><div className="entity-card__top"><div><h3>{title}</h3><p>{description}</p></div><Icon color="#3e928d" size={20} /></div></button>; }
+function QuickAction({ icon: Icon, title, description, onClick }: { icon: typeof Users; title: string; description: string; onClick: () => void }) { return <button className="entity-card" onClick={onClick}><div className="entity-card__top"><div><h3>{title}</h3><p>{description}</p></div><Icon color="#0ea474" size={20} /></div></button>; }
 
 function TodaySummary({ data, profile, onTab }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void }) {
   const date = toIsoDate();
@@ -872,7 +872,7 @@ function TodaySummary({ data, profile, onTab }: { data: AcademyData; profile: Pr
       <button className="today-stat" onClick={() => onTab("attendance")}><strong>{missing}</strong><span>خانة حضور بلا علامة</span></button>
       <button className="today-stat" onClick={() => onTab("report")}><strong>{absent}</strong><span>طالب غائب</span></button>
     </div>
-    <div className="entity-card"><div className="entity-card__top"><div><h3>{due} متابعة مستحقة</h3><p>ليدز وطلاب يحتاجون إلى تواصل.</p></div><BellRing color="#3e928d" size={19} /></div></div>
+    <div className="entity-card"><div className="entity-card__top"><div><h3>{due} متابعة مستحقة</h3><p>ليدز وطلاب يحتاجون إلى تواصل.</p></div><BellRing color="#0ea474" size={19} /></div></div>
     {groups.map((group) => {
       const roster = activeStudentsOf(data, group.id).filter((student) => !isListedInFormerCustomers(student, data));
       const unfinished = roster.filter((student) => !attendanceFor(data, date, group.id, student.id)?.status).length;
@@ -2712,9 +2712,9 @@ function SecurityView({ data, profile, commit, backups, backupsLoading, loadBack
   return <><PageHead title="الأمان والنسخ" description="نسخ محلية وسحابية قابلة للاستعادة، وأرشيف يحتفظ بالسجلات بدل حذفها." />
     {backupIsOld && <div className="notice notice--warning">تنبيه: لا توجد نسخة احتياطية حديثة خلال آخر 8 أيام. نزّل نسخة محلية الآن.</div>}
     <section className="section"><div className="section-head"><div><h2>حالة النسخ</h2><p>{latestBackup ? `آخر نسخة قبل ${ageDays} يوم · ${formatDate(toIsoDate(new Date(latestBackup)))}` : "لم تُسجّل نسخة احتياطية بعد."}</p></div><button className="btn btn--ghost" onClick={() => void refreshBackups()} disabled={backupsLoading}>{backupsLoading ? "جارٍ التحديث…" : "تحديث النسخ السحابية"}</button></div>
-      <div className="card-list"><div className="entity-card"><div className="entity-card__top"><div><h3>نسخة Excel كاملة</h3><p>الراوندات والجروبات والـPrivate والطلاب والليدز والحضور{canAccessFinance(profile.role) ? " والحركات المالية" : ""} وساعات المدرسين.</p></div><FileDown color="#3e928d" /></div><div className="entity-card__actions"><button className="btn" onClick={() => void exportExcel()}>تحميل Excel</button><button className="btn btn--ghost" onClick={downloadJson}>تنزيل JSON</button><button className="btn btn--ghost" onClick={() => { const snapshot = { ...data, finance: canAccessFinance(profile.role) ? data.finance : [] }; void safeCopy(JSON.stringify(snapshot)).then(() => window.alert("تم نسخ JSON.")); }}><Copy size={14} />نسخ JSON</button></div></div>
-        <div className="entity-card"><div className="entity-card__top"><div><h3>نسخة الراوندات المؤرشفة</h3><p>تصدير بيانات الراوندات المؤرشفة والطلاب والجروبات والحضور في ملف مستقل.</p></div><ArchiveRestore color="#3e928d" /></div><div className="entity-card__actions"><button className="btn btn--ghost" onClick={() => void exportArchivedRounds()}>تصدير الراوندات المؤرشفة Excel</button></div></div>
-        <div className="entity-card"><div className="entity-card__top"><div><h3>استعادة إضافية من JSON</h3><p>تضيف السجلات غير الموجودة فقط ولا تستبدل سجلات النظام الحالية.</p></div><ArchiveRestore color="#3e928d" /></div><div className="entity-card__actions"><label className="btn btn--ghost" htmlFor="backup-file">{importing ? "جارٍ الاستيراد…" : "اختيار ملف JSON"}</label><input className="sr-only" id="backup-file" type="file" accept="application/json" onChange={(event) => { void importFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></div></div>
+      <div className="card-list"><div className="entity-card"><div className="entity-card__top"><div><h3>نسخة Excel كاملة</h3><p>الراوندات والجروبات والـPrivate والطلاب والليدز والحضور{canAccessFinance(profile.role) ? " والحركات المالية" : ""} وساعات المدرسين.</p></div><FileDown color="#0ea474" /></div><div className="entity-card__actions"><button className="btn" onClick={() => void exportExcel()}>تحميل Excel</button><button className="btn btn--ghost" onClick={downloadJson}>تنزيل JSON</button><button className="btn btn--ghost" onClick={() => { const snapshot = { ...data, finance: canAccessFinance(profile.role) ? data.finance : [] }; void safeCopy(JSON.stringify(snapshot)).then(() => window.alert("تم نسخ JSON.")); }}><Copy size={14} />نسخ JSON</button></div></div>
+        <div className="entity-card"><div className="entity-card__top"><div><h3>نسخة الراوندات المؤرشفة</h3><p>تصدير بيانات الراوندات المؤرشفة والطلاب والجروبات والحضور في ملف مستقل.</p></div><ArchiveRestore color="#0ea474" /></div><div className="entity-card__actions"><button className="btn btn--ghost" onClick={() => void exportArchivedRounds()}>تصدير الراوندات المؤرشفة Excel</button></div></div>
+        <div className="entity-card"><div className="entity-card__top"><div><h3>استعادة إضافية من JSON</h3><p>تضيف السجلات غير الموجودة فقط ولا تستبدل سجلات النظام الحالية.</p></div><ArchiveRestore color="#0ea474" /></div><div className="entity-card__actions"><label className="btn btn--ghost" htmlFor="backup-file">{importing ? "جارٍ الاستيراد…" : "اختيار ملف JSON"}</label><input className="sr-only" id="backup-file" type="file" accept="application/json" onChange={(event) => { void importFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></div></div>
       </div>
     </section>
     <section className="section"><div className="section-head"><div><h2>النسخ السحابية اليومية</h2><p>تُنشأ نسخة Firestore يومية بعد تسجيل الدخول، مع فصل نسخة المالية الخاصة بالمالك.</p></div></div><div className="card-list">{backups.length ? backups.map((backup) => <div className="entity-card" key={`${backup.kind}:${backup.id}`}><div className="entity-card__top"><div><h3>{backup.kind === "finance" ? "نسخة مالية" : "نسخة بيانات النظام"}</h3><p>{backup.day ? formatDate(backup.day) : "تاريخ غير متاح"} · {backup.by || ""}</p></div><button className="btn btn--ghost btn--small" onClick={() => restoreCloudBackup(backup)}>استعادة إضافية</button></div></div>) : <div className="empty">{import.meta.env.DEV ? "المعاينة لا تقرأ النسخ السحابية أو بيانات Firebase." : "لا توجد نسخ سحابية ظاهرة لهذا الحساب."}</div>}</div></section>
