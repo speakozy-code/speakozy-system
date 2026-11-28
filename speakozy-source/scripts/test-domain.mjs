@@ -53,7 +53,7 @@ try {
   const { planDuplicateCleanup, applyDuplicateCleanup, undoDuplicateCleanup, cleanupBatches } = require(join(tempRoot, "domain/duplicate-cleanup.js"));
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
   const { saveTeacherWorkDays, teacherWeek } = require(join(tempRoot, "domain/teacher-availability.js"));
-  const { customerStage, findLiveDuplicates, hasActiveStudentEnrollment, endedPrivateWithoutPlace } = require(join(tempRoot, "domain/customer-stage.js"));
+  const { customerStage, findLiveDuplicates, hasActiveStudentEnrollment, endedPrivateWithoutPlace, outsideDuplicates } = require(join(tempRoot, "domain/customer-stage.js"));
   const { addAutomaticFormerCustomerCopies } = require(join(tempRoot, "domain/automatic-former-copies.js"));
   const { previewData } = require(join(tempRoot, "domain/demo.js"));
   const { canAccessFinance, canAccessMarketingAnalytics, isMarketingRole } = require(join(tempRoot, "domain/permissions.js"));
@@ -509,6 +509,15 @@ try {
   assert.equal(isEnrolledStudent(autoFormerSource), true, "automatic copying leaves the original no-renewal enrollment active in its group history");
   assert.equal(isEnrolledStudent(autoFormerCopy), false, "automatic copy does not enter current student or retention counts");
   assert.equal(addAutomaticFormerCustomerCopies(autoFormerData, "2026-11-09", 5678), 0, "automatic former copies are idempotent");
+  for (const renValue of [0, 1]) {
+    const undecided = structuredClone({ ...autoFormerData, m: [{ ...autoFormerSource, id: `src-${renValue}`, profileId: `p-${renValue}`, ren: renValue }], l: [] });
+    assert.equal(addAutomaticFormerCustomerCopies(undecided, "2026-11-09", 1), 1, "a finished student is copied to next-round customers whatever the renewal choice");
+    assert.equal(undecided.m.find((item) => item.movedToTab === "renewals").ren, renValue, "the copy keeps the renewal choice");
+    assert.ok(undecided.m.some((item) => item.id === `src-${renValue}` && !item.movedToTab), "the original row stays in the old round");
+  }
+  const dupData = { m: [{ id: "c1", n: "A", ph: "01011112222", movedToTab: "renewals", formerAt: 1, g: "none" }], l: [{ id: "l1", n: "B", ph: "+20 10 1111 2222" }, { id: "l2", n: "C", ph: "01099998888" }], g: [], r: [] };
+  assert.deepEqual(outsideDuplicates(dupData.l[0], dupData).map((item) => item.id), ["c1"], "a lead with the same phone as a next-round customer is flagged");
+  assert.deepEqual(outsideDuplicates(dupData.l[1], dupData), [], "a unique phone is not flagged");
   const autoFormerRenewed = { ...autoFormerData, g: [...autoFormerData.g, { id: "auto-former-new-group", r: "auto-former-round", s: "2026-11-09", e: "2026-12-31" }], m: [...autoFormerData.m, { ...autoFormerSource, id: "auto-former-new-enrollment", g: "auto-former-new-group" }] };
   assert.equal(addAutomaticFormerCustomerCopies(autoFormerRenewed, "2026-11-09", 9999), 0, "a student registered in a later group is not copied to Customers Old");
   assert.equal(addAutomaticFormerCustomerCopies(autoFormerData, "2026-11-08", 9999), 0, "a group is not completed until the last scheduled date has passed");

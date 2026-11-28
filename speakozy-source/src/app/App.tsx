@@ -12,7 +12,7 @@ import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightA
 import { minutesToTime, saveTeacherWorkDays, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
 import { studentJourney } from "../domain/student-journey";
-import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord } from "../domain/customer-stage";
+import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord } from "../domain/customer-stage";
 import { retentionByMonth } from "../domain/retention";
 import { dataQualityIssues } from "../domain/data-quality";
 import { applyDuplicateCleanup, cleanupBatches, planDuplicateCleanup, REASON_LABELS, undoDuplicateCleanup } from "../domain/duplicate-cleanup";
@@ -1884,6 +1884,16 @@ function hasLaterStudentEnrollment(student: Student, data: AcademyData): boolean
   });
 }
 
+function DuplicateFlag({ record, data }: { record: { id: string; n?: string; ph?: string }; data: AcademyData }) {
+  const [open, setOpen] = useState(false);
+  const duplicates = useMemo(() => outsideDuplicates(record as Lead, data), [record, data]);
+  if (!duplicates.length) return null;
+  return <span className="duplicate-flag">
+    <button type="button" className="tag tag--danger duplicate-flag__btn" onClick={() => setOpen((value) => !value)} aria-expanded={open}>نسخة متكررة ({duplicates.length})</button>
+    {open && <span className="duplicate-flag__list" role="note"><b>نفس الرقم موجود في:</b>{duplicates.map((item) => <span key={item.id}>{item.name} · {item.place}</span>)}<small>شيل النسخة الزيادة أو صحّح الرقم.</small></span>}
+  </span>;
+}
+
 function LeadCard({ lead, data, commit, toneIndex }: { lead: Lead; data: AcademyData; commit: Commit; toneIndex: number }) {
   const [category, setCategory] = useState(leadFollowupValue(lead));
   const [levelValue, setLevelValue] = useState(lead.lv ?? "");
@@ -1927,6 +1937,7 @@ function LeadCard({ lead, data, commit, toneIndex }: { lead: Lead; data: Academy
   };
   const saveEdit = () => {
     if (category === "level_completed" && !draft.lv) { window.alert("اختار المستوى قبل حفظ بيانات تحديد المستوى."); return; }
+    { const clash = outsideDuplicates({ ...lead, ph: draft.ph }, data); if (draft.ph !== lead.ph && clash.length) { window.alert(`الرقم ده موجود بالفعل عند: ${clash.map((item) => `${item.name} (${item.place})`).join("، ")}. مينفعش يتكرر.`); return; } }
     commit((current) => { const target = current.l.find((item) => item.id === lead.id); if (target) Object.assign(target, draft, { enrollmentType: enrollmentType || undefined }); }, "تم حفظ بيانات العميل.");
     setEditing(false);
   };
@@ -1946,7 +1957,7 @@ function LeadCard({ lead, data, commit, toneIndex }: { lead: Lead; data: Academy
   const phone = lead.ph || linkedSource?.ph || "";
   return <div id={`lead-record-${lead.id}`} className={`entity-card prospect-card ${toneIndex % 2 ? "prospect-card--gray" : "prospect-card--light"}`}>
     <div className="student-card__summary crm-card-summary">
-      <div className="student-card__identity"><StudentNameWithNote name={displayName} note={lead.nt} /><div className="student-card__phone-line"><bdi className="phone-number" dir="ltr">{phone || "بدون رقم"}</bdi>{phone && <button type="button" className="btn btn--ghost btn--small student-card__copy-phone" onClick={() => void copy(phone, "رقم الهاتف")} aria-label="نسخ رقم الهاتف" title="نسخ رقم الهاتف"><Copy size={13} /></button>}</div></div>
+      <div className="student-card__identity"><StudentNameWithNote name={displayName} note={lead.nt} /><DuplicateFlag record={lead} data={data} /><div className="student-card__phone-line"><bdi className="phone-number" dir="ltr">{phone || "بدون رقم"}</bdi>{phone && <button type="button" className="btn btn--ghost btn--small student-card__copy-phone" onClick={() => void copy(phone, "رقم الهاتف")} aria-label="نسخ رقم الهاتف" title="نسخ رقم الهاتف"><Copy size={13} /></button>}</div></div>
       <span className="tag student-card__level">{visibleLevel(lead.lv) || lead.lv || "بدون Level"}</span>
       <button type="button" className="tag tag--muted student-system-id code-copy" title="نسخ كود العميل" onClick={() => void copy(code, "كود العميل")}><bdi dir="ltr">{code}</bdi><Copy size={12} /></button>
       <button type="button" className="btn btn--ghost btn--small student-card__copy-all" onClick={() => void copy([displayName, phone, lead.lv || "", code].join("\t"), "بيانات العميل")}><Copy size={13} />نسخ البيانات</button>
@@ -1993,6 +2004,7 @@ function FormerCustomerCard({ student, data, commit, canEdit }: { student: Stude
   };
   const saveEdit = () => {
     if (!editDraft.n.trim()) { window.alert("اكتب اسم الطالب قبل الحفظ."); return; }
+    { const clash = outsideDuplicates({ ...student, ph: editDraft.ph }, data); if (editDraft.ph !== student.ph && clash.length) { window.alert(`الرقم ده موجود بالفعل عند: ${clash.map((item) => `${item.name} (${item.place})`).join("، ")}. مينفعش يتكرر.`); return; } }
     if (followupCategory === "level_completed" && !editDraft.lv) { window.alert("اختار المستوى قبل حفظ بيانات تحديد المستوى."); return; }
     commit((draft) => {
       const target = draft.m.find((item) => item.id === student.id && !item.x);
@@ -2010,7 +2022,7 @@ function FormerCustomerCard({ student, data, commit, canEdit }: { student: Stude
   };
   return <article id={"student-record-" + student.id} className="former-customer-card">
     <div className="student-card__summary former-card-summary">
-      <div className="student-card__identity"><StudentNameWithNote name={displayStudentName(student, data)} note={student.nt} /><div className="student-card__phone-line">{student.ph ? <button type="button" className="phone phone-number former-customer-phone" dir="ltr" onClick={() => void copy(student.ph ?? "", "رقم الهاتف")}><bdi dir="ltr">{student.ph}</bdi><Copy size={12} /></button> : <span className="phone">بدون رقم</span>}</div></div>
+      <div className="student-card__identity"><StudentNameWithNote name={displayStudentName(student, data)} note={student.nt} /><DuplicateFlag record={student} data={data} /><div className="student-card__phone-line">{student.ph ? <button type="button" className="phone phone-number former-customer-phone" dir="ltr" onClick={() => void copy(student.ph ?? "", "رقم الهاتف")}><bdi dir="ltr">{student.ph}</bdi><Copy size={12} /></button> : <span className="phone">بدون رقم</span>}</div></div>
       <span className="tag student-card__level">{student.lv || "بدون Level"}</span>
       <button type="button" className="tag tag--muted student-system-id code-copy" title="نسخ كود العميل" onClick={() => void copy(studentCodeFor(student), "كود العميل")}><bdi dir="ltr">{studentCodeFor(student)}</bdi><Copy size={12} /></button>
       <button type="button" className="btn btn--ghost btn--small student-card__copy-all" onClick={() => void copy([displayStudentName(student, data), student.ph || "", student.lv || "", studentCodeFor(student)].join("\t"), "بيانات الطالب")}><Copy size={13} />نسخ البيانات</button>
@@ -2033,6 +2045,7 @@ function AttendanceView({ data, profile, initialGroup, onSelected, setAttendance
   commit: Commit;
 }) {
   const allActiveGroups = activeGroups(data).filter((group) => !isTeacherNameArchived(data, group.tc)
+    && isGroupOperationalToday(group)
     && (!group.p || activeStudentsOf(data, group.id).some((student) => !isListedInFormerCustomers(student, data))));
   const [teacherFilter, setTeacherFilter] = useState(profile.role === "teacher" ? String(profile.teacherName ?? "") : "");
   const matchesTeacher = (group: AcademyGroup, filter = teacherFilter) => {

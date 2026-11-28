@@ -142,3 +142,27 @@ export function phoneMatches(phone: string | undefined, query: string | undefine
   const qLocal = qTrim.startsWith("20") && qTrim.length >= 5 ? qTrim.slice(2) : qTrim;
   return d.includes(q) || dTrim.includes(qTrim) || dTrim.includes(qLocal);
 }
+
+export interface OutsideDuplicate { id: string; name: string; place: string }
+
+/**
+ * Other records in the outside lists (leads, next-round / former customers) that carry the same phone.
+ * Read-only; used to flag duplicates next to a name.
+ */
+export function outsideDuplicates(record: PersonRecord, data: AcademyData): OutsideDuplicate[] {
+  const phone = personPhone(record.ph).slice(-9);
+  if (phone.length < 8) return [];
+  const same = (value?: string) => { const other = personPhone(value).slice(-9); return other.length >= 8 && other === phone; };
+  const result: OutsideDuplicate[] = [];
+  live(data.l ?? []).forEach((lead) => {
+    if (lead.id === record.id || lead.convertedStudentId || !same(lead.ph)) return;
+    result.push({ id: lead.id, name: String(lead.n ?? "بدون اسم"), place: leadBucket(lead) === "next" ? "عملاء الراوند الجاي" : "الليدز" });
+  });
+  live(data.m).forEach((student) => {
+    if (student.id === record.id || !same(student.ph)) return;
+    const outside = student.movedToTab === "renewals" || (!student.movedToTab && Boolean(student.formerAt) && Number(student.ren) !== 2);
+    if (!outside || hasActiveStudentEnrollment(student, data)) return;
+    result.push({ id: student.id, name: String(student.n ?? "بدون اسم"), place: "عملاء الراوند الجاي (العملاء القدام)" });
+  });
+  return result;
+}
