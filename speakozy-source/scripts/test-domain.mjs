@@ -589,6 +589,10 @@ try {
   assert.deepEqual(workWeek.find((d) => d.day === 2).free.map(hours), ["20-21", "22-24"], "midnight end and partial work window are respected around bookings");
   assert.equal(workWeek.find((d) => d.day === 1).works, false, "a day not listed is a day off");
   assert.deepEqual(workWeek.find((d) => d.day === 1).free, [], "no free time on a day off");
+  { const onOff = { m: [{ id: "oo-s", n: "S", g: "oo-g" }], l: [], r: [{ id: "oo-r", n: "r" }], g: [{ id: "oo-g", r: "oo-r", p: 0, lv: "E1", d: "السبت والثلاثاء", t1: "18:00", t2: "19:00", s: "2026-01-01", e: "2099-01-01" }] };
+    assert.equal(hasActiveStudentEnrollment(onOff.m[0], onOff), true, "running group counts as active");
+    onOff.g[0].on = false;
+    assert.equal(hasActiveStudentEnrollment(onOff.m[0], onOff), false, "a stopped group is not a running enrollment"); }
   const stoppedRoundData = { ...archiveData, r: archiveData.r.map((round) => round.id === "round-active" ? { ...round, on: false } : round) };
   assert.equal(currentStudentCounts(stoppedRoundData).total, 1, "stopping a round removes its group students from current dashboard totals while Private remains active");
   assert.equal(retentionByMonth(stoppedRoundData).flatMap((row) => row.registrations).some((row) => row.student.id === "student-active-group"), true, "stopping a round does not erase its non-archived cohort from retention");

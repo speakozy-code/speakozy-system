@@ -28,6 +28,8 @@ export interface Session {
 
 export interface AcademyGroup {
   id: string;
+  /** false = this group is stopped (like a stopped round): no sessions, not counted as running. */
+  on?: boolean;
   r: string;
   p?: 0 | 1 | boolean;
   lv?: string;
