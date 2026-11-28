@@ -944,7 +944,9 @@ function GroupsView({ data, profile, teacherAccounts, isPrivate, selectedGroup, 
       if (selectedRoundFilter && group.r !== selectedRoundFilter) return false;
     }
     return true;
-  }).sort((a, b) => (isPrivate ? Number(!isGroupOperationalToday(a)) - Number(!isGroupOperationalToday(b)) : 0) || groupLabel(a).localeCompare(groupLabel(b), "ar"));
+  }).sort((a, b) => isPrivate
+    ? Number(!isGroupOperationalToday(a)) - Number(!isGroupOperationalToday(b)) || groupLabel(a).localeCompare(groupLabel(b), "ar")
+    : levelRank(a.lv) - levelRank(b.lv) || String(a.s ?? "").localeCompare(String(b.s ?? "")) || groupLabel(a).localeCompare(groupLabel(b), "ar"));
   const canEdit = profile.role !== "teacher";
   const privateAddAction = isPrivate ? <button className="btn btn--icon private-add-icon" title="إضافة Private" aria-label="إضافة Private" onClick={() => setAddMode(true)}><Plus size={19} /></button> : <button className="btn" onClick={() => setAddMode((open) => !open)}><Plus size={16} />إضافة جروب</button>;
   return <><PageHead title={isPrivate ? "البرايفت" : profile.role === "teacher" ? "جروباتي" : "المجموعات والراوندات"} description={profile.role === "teacher" ? "جروباتك والطلاب الخاصون المسندون إليك، مع بيانات كل طالب مباشرة." : isPrivate ? "كل Private جروب لطالب واحد؛ الاسم والمستوى والهاتف وبيانات الموعد ظاهرة مباشرة، والجلسات والحضور في التبويب المخصص." : "جروبات الراوند المحدد، الطلاب، المواعيد والمدفوعات."} actions={canEdit ? privateAddAction : undefined} />
@@ -1308,6 +1310,8 @@ function FollowupControls({ record, data, onSave }: { record: FollowupRecord; da
   return <details className="followup-controls"><summary>{date ? `فولو أب: ${formatDate(date)}` : "إضافة / تحديث فولو أب"}</summary><div className="field" style={{ marginTop: 8 }}><label>ملاحظة التواصل (اختياري)</label><input value={note} onChange={(event) => setNote(event.target.value)} placeholder="ماذا تم في المتابعة؟" /></div><div className="toolbar" style={{ marginTop: 8 }}><button className="btn btn--ghost btn--small" onClick={() => quick(3)}>كمان 3 أيام</button><button className="btn btn--ghost btn--small" onClick={() => quick(7)}>كمان أسبوع</button><button className="btn btn--ghost btn--small" onClick={() => quick(14)}>كمان أسبوعين</button>{nextRound && <button className="btn btn--ghost btn--small" onClick={() => { setDate(nextRound); onSave(nextRound, note); }}>الراوند الجاي</button>}</div><div className="toolbar"><input type="date" value={date} onChange={(event) => setDate(event.target.value)} /><button className="btn btn--small" disabled={!date} onClick={() => onSave(date, note)}>حفظ التاريخ</button><button className="btn btn--ghost btn--small" onClick={() => { setDate(""); onSave("", note || "تم"); }}>خلص بدون فولو أب</button></div>{history.map((entry, index) => { const stamp = Number(entry.t ?? entry.at); return <p className="followup-history" key={`${stamp}-${index}`}>• {stamp ? formatDate(toIsoDate(new Date(stamp))) : "تواصل سابق"} · {String(entry.n ?? "تواصل")}{entry.to ? ` ← الجاي ${String(entry.to)}` : ""}</p>; })}</details>;
 }
 
+/** Position of a level in the course order (E1 … Advanced 3); unknown levels go last. */
+function levelRank(value?: string) { const key = levelKey(value); const index = LEVELS.findIndex((level) => levelKey(level) === key); return index < 0 ? LEVELS.length : index; }
 function levelKey(value?: string) { return String(value ?? "").toLocaleLowerCase().replace(/\s+/g, "").trim(); }
 /** In a regular group the student's level must equal the group's level. */
 function levelMismatch(student: Student, group?: AcademyGroup): boolean {
