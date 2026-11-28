@@ -982,7 +982,7 @@ function RoundControl({ data, commit }: { data: AcademyData; commit: Commit }) {
   </section>;
 }
 
-function clockLabel(minutes: number) { return minutes >= 1440 ? "12:00 ص" : formatTime(minutesToTime(minutes)); }
+function clockLabel(minutes: number) { return minutes >= 1440 ? "12:00 AM" : formatTime(minutesToTime(minutes)); }
 
 function TeacherFreeTime({ data, teacher, onPick, ignoreGroupId }: { data: AcademyData; teacher: string; onPick?: (day: number, from: number, to: number) => void; ignoreGroupId?: string }) {
   const week = useMemo(() => teacherWeek(data, teacher, toIsoDate(), ignoreGroupId), [data, teacher, ignoreGroupId]);
