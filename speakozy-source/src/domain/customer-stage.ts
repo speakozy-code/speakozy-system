@@ -53,6 +53,7 @@ export function isActiveStudentEnrollment(student: Student, data: AcademyData): 
   if (student.x || !isEnrolledStudent(student)) return false;
   const group = data.g.find((item) => item.id === student.g);
   if (!group || group.x || !isGroupOperationalToday(group)) return false;
+  if (group.on === false) return false;
   return group.p ? true : isRoundActive(data, group.r);
 }
 

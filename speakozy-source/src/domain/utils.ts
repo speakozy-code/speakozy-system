@@ -104,7 +104,7 @@ export function nonArchivedGroups(data: AcademyData): AcademyGroup[] {
 }
 
 export function activeGroups(data: AcademyData): AcademyGroup[] {
-  return nonArchivedGroups(data).filter((group) => group.p || isRoundActive(data, group.r));
+  return nonArchivedGroups(data).filter((group) => group.on !== false && (group.p || isRoundActive(data, group.r)));
 }
 
 export function currentOperationalGroups(data: AcademyData, today?: string): AcademyGroup[] {
@@ -521,7 +521,7 @@ export function formerStudents(data: AcademyData, today = toIsoDate()): { studen
   };
   const isCurrent = (group: AcademyGroup) => {
     const roundActive = isRoundActive(data, group.r) || Boolean(group.p && group.r === "pv" && (!group.e || group.e >= today));
-    return roundActive && (!group.e || group.e >= today);
+    return group.on !== false && roundActive && (!group.e || group.e >= today);
   };
   const activePeople = new Set(live(data.m).flatMap((student) => {
     const group = groups.get(student.g);
