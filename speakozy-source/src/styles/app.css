@@ -566,3 +566,7 @@ input,select,textarea{border-radius:11px}
   .marketing-comparison__filters .field,.marketing-comparison__filters select{width:100%;min-width:0;max-width:none}
   .marketing-chart__head{align-items:flex-start;flex-direction:column;gap:2px}
 }
+.duplicate-flag{display:inline-flex;flex-direction:column;align-items:flex-start;gap:6px;margin-top:4px;max-width:100%}
+.duplicate-flag__btn{cursor:pointer;border:0;font:inherit;font-size:12px;font-weight:700}
+.duplicate-flag__list{display:flex;flex-direction:column;gap:3px;padding:8px 10px;border-radius:10px;background:#fde8e8;color:#7a1d21;font-size:12.5px;max-width:100%;overflow-wrap:anywhere}
+.duplicate-flag__list small{color:#7a1d21;opacity:.85}

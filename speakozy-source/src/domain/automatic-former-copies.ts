@@ -34,7 +34,7 @@ function hasLaterEnrollment(data: AcademyData, source: Student, sourceGroup: Aca
 }
 
 /**
- * Adds one separate Customers-Old copy for each completed no-renewal enrollment
+ * Adds one separate next-round customer copy for each completed enrollment (any renewal choice)
  * that has no later group registration. Original rows and groups are untouched.
  */
 export function addAutomaticFormerCustomerCopies(
@@ -43,7 +43,9 @@ export function addAutomaticFormerCustomerCopies(
   stamp = Date.now()
 ): number {
   const groups = new Map(nonArchivedGroups(data).map((group) => [group.id, group]));
-  const sources = data.m.filter((student) => !student.x && Number(student.ren) === 2 && isEnrolledStudent(student));
+  // Every student whose group finished (renewing, not renewing or undecided) and who has
+  // no later registration moves to next-round customers; the original stays as history.
+  const sources = data.m.filter((student) => !student.x && isEnrolledStudent(student));
   let added = 0;
 
   sources.forEach((source) => {
@@ -69,7 +71,7 @@ export function addAutomaticFormerCustomerCopies(
       autoFormerCustomer: true,
       formerAt: stamp,
       movedToTab: "renewals",
-      ren: 2
+      ren: Number(source.ren) === 1 ? 1 : Number(source.ren) === 2 ? 2 : 0
     });
     added += 1;
   });
