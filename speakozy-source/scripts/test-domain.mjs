@@ -422,6 +422,10 @@ try {
   assert.equal(revenueRows.reduce((sum, row) => sum + Number(row.student.amount), 0), 950, "student detail sum includes 500 from the stopped but non-archived round");
   assert.equal(incomeForMonth(revenueData, "2026-10"), 950, "detailed amount matches the monthly total including a stopped round");
   assert.equal(incomeStudentsForMonth(revenueData, "2026-11").length, 0, "monthly student detail stays separate by month");
+  const paidEarly = { ...revenueData, m: [{ ...revenueData.m[0], paidAt: "2026-09-11" }, ...revenueData.m.slice(1)] };
+  assert.equal(incomeStudentsForMonth(paidEarly, "2026-09").some((row) => row.student.id === revenueData.m[0].id), true, "a payment date moves the income to that date's month even if the group starts later");
+  assert.equal(incomeStudentsForMonth(paidEarly, "2026-10").some((row) => row.student.id === revenueData.m[0].id), false, "the income no longer counts in the group start month once a payment date is recorded");
+  assert.equal(incomeForMonth(paidEarly, "2026-09") + incomeForMonth(paidEarly, "2026-10"), incomeForMonth(revenueData, "2026-10"), "moving a payment date never changes the total income");
   const classifiedRevenue = incomeStudentsByKindForMonth({ ...revenueData, m: [
     { ...revenueData.m[0], kind: "new" },
     { ...revenueData.m[1], kind: "returned" },
