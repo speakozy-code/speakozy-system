@@ -468,12 +468,18 @@ export function colourForGroup(group: AcademyGroup): string {
 
 export function roundName(round?: Round): string { return String(round?.n ?? "راوند بدون اسم"); }
 
+/** The month (YYYY-MM) a student's payment belongs to: the payment date when recorded, otherwise the group's start month. */
+export function incomeMonthOf(student: Student, group: AcademyGroup): string {
+  const paid = String(student.paidAt ?? "").slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(paid) ? paid : (group.s?.slice(0, 7) || monthKey());
+}
+
 export function incomeStudentsForMonth(data: AcademyData, month: string): { student: Student; group: AcademyGroup }[] {
   const groups = nonArchivedGroups(data);
   const byId = new Map(groups.map((group) => [group.id, group]));
   return live(data.m).flatMap((student) => {
     const group = byId.get(student.g);
-    if (!group || !isEnrolledStudent(student) || Number(student.amount) <= 0 || (group.s?.slice(0, 7) || monthKey()) !== month) return [];
+    if (!group || !isEnrolledStudent(student) || Number(student.amount) <= 0 || incomeMonthOf(student, group) !== month) return [];
     return [{ student, group }];
   });
 }

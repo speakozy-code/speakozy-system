@@ -79,6 +79,8 @@ export interface Student {
   autoFormerCustomer?: boolean;
   pay?: PaymentState;
   amount?: number;
+  /** Payment date (YYYY-MM-DD). When set, the amount counts in this date's month income instead of the group's start month. */
+  paidAt?: string;
   pn?: string;
   lvPaid?: number;
   ren?: RenewalState;
