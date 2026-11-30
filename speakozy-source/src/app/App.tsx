@@ -253,8 +253,9 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
     const due = leadFollowupDate(lead);
     const hot = ["كلمته", "مستني رد", "رن تاني", "هيبدأ"].includes(String(lead.st ?? ""));
     if (due && due <= today) notices.push({ id: `lead-${lead.id}`, kind: "lead", title: lead.n || "ليد بدون اسم", description: `متابعة مستحقة ${formatDate(due)}${lead.lv ? ` · المستوى ${lead.lv}` : ""} · ${leadBucketLabel(leadBucket(lead))}`, phone: lead.ph, leadId: lead.id, targetTab: leadBucket(lead) });
-    else if (!recent(lead) && hot) notices.push({ id: `lead-hot-${lead.id}`, kind: "lead", title: lead.n || "ليد بدون اسم", description: `متابعة العميل · ${lead.st}${lead.lv ? ` · المستوى ${lead.lv}` : ""} · ${leadBucketLabel(leadBucket(lead))}`, phone: lead.ph, leadId: lead.id, targetTab: leadBucket(lead) });
-    else if (!recent(lead) && followupDueEverySevenDays(lead, due, now, today)) notices.push({ id: `lead-auto-${lead.id}`, kind: "lead", title: lead.n || "ليد بدون اسم", description: `متابعة دورية كل أسبوع${lead.lv ? ` · المستوى ${lead.lv}` : ""} · ${leadBucketLabel(leadBucket(lead))}`, phone: lead.ph, leadId: lead.id, targetTab: leadBucket(lead) });
+    else if (!recent(lead) && hot && String(lead.followupCat ?? "") === "interested") notices.push({ id: `lead-hot-${lead.id}`, kind: "lead", title: lead.n || "ليد بدون اسم", description: `متابعة العميل · ${lead.st}${lead.lv ? ` · المستوى ${lead.lv}` : ""} · ${leadBucketLabel(leadBucket(lead))}`, phone: lead.ph, leadId: lead.id, targetTab: leadBucket(lead) });
+    // Weekly automatic reminder only for customers marked «مهتم»; a follow-up date you set still notifies anyone.
+    else if (!recent(lead) && String(lead.followupCat ?? "") === "interested" && followupDueEverySevenDays(lead, due, now, today)) notices.push({ id: `lead-auto-${lead.id}`, kind: "lead", title: lead.n || "ليد بدون اسم", description: `متابعة دورية كل أسبوع (مهتم)${lead.lv ? ` · المستوى ${lead.lv}` : ""} · ${leadBucketLabel(leadBucket(lead))}`, phone: lead.ph, leadId: lead.id, targetTab: leadBucket(lead) });
   });
   live(data.m).filter((student) => isEnrolledStudent(student) && (!student.g || groupMap.has(student.g))).forEach((student) => {
     const identity = String(student.profileId || student.movedFromStudentId || student.copiedFromStudentId || student.id);
@@ -274,8 +275,8 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
     const due = String(student.fd ?? "");
     if (due && due > today) return;
     const group = groupMap.get(student.g);
-    const dueText = due && due <= today ? `متابعة مستحقة ${formatDate(due)}` : "متابعة دورية كل أسبوعين";
-    if ((due && due <= today) || followupDueEveryFourteenDays(student, due, now, today)) {
+    const dueText = due && due <= today ? `متابعة مستحقة ${formatDate(due)}` : "متابعة دورية كل أسبوع (مهتم)";
+    if ((due && due <= today) || (String(student.followupCat ?? "") === "interested" && followupDueEverySevenDays(student, due, now, today))) {
       notices.push({ id: `former-${student.id}`, kind: "student", title: student.n || "عميل قديم", description: `${dueText}${student.lv ? ` · المستوى ${student.lv}` : ""}${group ? ` · ${displayGroupLabel(group, data)}` : " · عملاء الراوند الجاي"}`, phone: student.ph, studentId: student.id, targetTab: "next" });
     }
   });
@@ -429,8 +430,13 @@ function AppShell() {
     setNoticeFocus({ kind: "student", id: notice.studentId });
     chooseTab(destination);
   };
-  const doneNotice = (notice: AppNotice) => academy.commit((draft) => {
-    const stamp = Date.now();
+  const doneNotice = (notice: AppNotice) => academy.commit((draft) => applyNoticeDone(draft, notice, Date.now()), notice.kind === "feedback" ? "تم تسجيل إرسال الفيدباك." : "تم إنهاء الإشعار.");
+  const clearAllNotices = () => {
+    if (!notices.length || !window.confirm(`مسح كل الإشعارات (${notices.length})؟ هتتسجل كلها «تمت المتابعة».`)) return;
+    const list = [...notices];
+    academy.commit((draft) => { const stamp = Date.now(); list.forEach((notice) => applyNoticeDone(draft, notice, stamp)); }, "تم مسح كل الإشعارات.");
+  };
+  const applyNoticeDone = (draft: AcademyData, notice: AppNotice, stamp: number) => {
     const log = (item: { fd?: string; fh?: unknown[]; fu?: number; lu?: number; followupDoneAt?: number }) => { const history = Array.isArray(item.fh) ? item.fh : []; item.fh = [...history, { t: stamp, to: "", n: "تم إنهاء المتابعة" }].slice(-40); item.fd = ""; item.fu = stamp; item.lu = stamp; item.followupDoneAt = stamp; };
     if (notice.leadId) {
       const lead = draft.l.find((item) => item.id === notice.leadId);
@@ -453,7 +459,7 @@ function AppShell() {
         if (notice.levelMatchReminder && notice.groupId) student.levelMatchFollowups = { ...(student.levelMatchFollowups ?? {}), [notice.groupId]: stamp };
       }
     }
-  }, notice.kind === "feedback" ? "تم تسجيل إرسال الفيدباك." : "تم إنهاء الإشعار.");
+  };
 
   return <div className="app-shell">
     <button className="mobile-menu" onClick={() => setDrawer(true)} aria-label="فتح القائمة"><Menu size={20} /></button>
@@ -494,7 +500,7 @@ function AppShell() {
       {tab === "scripts" && (profile.role === "owner" || profile.role === "admin") && <ScriptsView data={data} commit={academy.commit} />}
       {tab === "marketing" && canAccessMarketingAnalytics(profile.role) && <MarketingView data={data} profile={profile} commit={academy.commit} refreshProjection={academy.refreshMarketingProjection} />}
     </main>
-    {noticesOpen && <Overlay className="popover-overlay" style={{ top: noticePosition.top, right: noticePosition.right }} onClose={() => setNoticesOpen(false)}><div className="popover notification-popover"><div className="popover__head"><h2>الإشعارات</h2><button className="btn btn--ghost btn--icon" onClick={() => setNoticesOpen(false)} aria-label="إغلاق"><X size={17} /></button></div>{notices.length === 0 ? <div className="empty">لا توجد إشعارات تحتاج إجراء الآن.</div> : notices.map((notice) => <div className="notice-row" key={notice.id}><h3>{notice.title}</h3><p>{notice.description}</p>{notice.phone && <button type="button" className="notification-phone-link" dir="ltr" onClick={() => openNoticeCard(notice)} aria-label={`فتح كارت ${notice.title} برقم ${notice.phone}`}>{notice.phone}</button>}<div className="notice-row__actions"><button className="btn btn--ghost btn--small" disabled={!notice.phone} onClick={() => notice.phone && void safeCopy(notice.phone).then(() => academy.setToast({ text: "تم نسخ الرقم.", tone: "success" }))}><Copy size={13} />نسخ الرقم</button><button className="btn btn--small" onClick={() => doneNotice(notice)}>تمت المتابعة</button><button className="btn btn--ghost btn--small" disabled={!notice.studentId && !notice.leadId} onClick={() => openNoticeCard(notice)}>مكان العميل</button></div></div>)}</div></Overlay>}
+    {noticesOpen && <Overlay className="popover-overlay" style={{ top: noticePosition.top, right: noticePosition.right }} onClose={() => setNoticesOpen(false)}><div className="popover notification-popover"><div className="popover__head"><h2>الإشعارات</h2>{profile?.role === "owner" && notices.length > 0 && <button className="btn btn--danger btn--small" onClick={clearAllNotices}>مسح كل الإشعارات</button>}<button className="btn btn--ghost btn--icon" onClick={() => setNoticesOpen(false)} aria-label="إغلاق"><X size={17} /></button></div>{notices.length === 0 ? <div className="empty">لا توجد إشعارات تحتاج إجراء الآن.</div> : notices.map((notice) => <div className="notice-row" key={notice.id}><h3>{notice.title}</h3><p>{notice.description}</p>{notice.phone && <button type="button" className="notification-phone-link" dir="ltr" onClick={() => openNoticeCard(notice)} aria-label={`فتح كارت ${notice.title} برقم ${notice.phone}`}>{notice.phone}</button>}<div className="notice-row__actions"><button className="btn btn--ghost btn--small" disabled={!notice.phone} onClick={() => notice.phone && void safeCopy(notice.phone).then(() => academy.setToast({ text: "تم نسخ الرقم.", tone: "success" }))}><Copy size={13} />نسخ الرقم</button><button className="btn btn--small" onClick={() => doneNotice(notice)}>تمت المتابعة</button><button className="btn btn--ghost btn--small" disabled={!notice.studentId && !notice.leadId} onClick={() => openNoticeCard(notice)}>مكان العميل</button></div></div>)}</div></Overlay>}
     {searchOpen && <SearchOverlay data={data} profile={profile} onClose={() => setSearchOpen(false)} onGroup={(id, isPrivate) => { setSelectedGroup(id); setGroupFocusId(id); chooseTab(isPrivate ? "private" : "groups"); }} onStudent={(student) => openNoticeCard({ id: `search-${student.id}`, kind: "student", title: student.n || "طالب", description: "", phone: student.ph, studentId: student.id, groupId: student.g })} onLead={(lead) => { setNoticeFocus({ kind: "lead", id: lead.id }); chooseTab(leadBucket(lead)); }} />}
     {academy.toast && <div className={`toast ${academy.toast.tone}`} role="status">{academy.toast.tone === "success" ? <Check size={17} /> : <BellRing size={17} />}<span>{academy.toast.text}</span></div>}
     {showScrollTop && <button type="button" className="scroll-top-button" aria-label="الرجوع لأول الصفحة" title="الرجوع لأول الصفحة" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}><ArrowUp size={19} /><span>أعلى الصفحة</span></button>}
@@ -1782,6 +1788,15 @@ function formerCustomerRows(data: AcademyData): Student[] {
   return candidates.filter((student, index) => !candidates.slice(0, index).some((seen) => sameStudentIdentity(student, seen)));
 }
 
+/** «مهتم» customers first, newest touch on top; everyone else keeps their order. */
+function interestedFirst<T extends { fu?: number; lu?: number; followupDoneAt?: number; ts?: number; formerAt?: number; fh?: unknown[] }>(category: (item: T) => string) {
+  return (a: T, b: T) => {
+    const ai = category(a) === "interested", bi = category(b) === "interested";
+    if (ai !== bi) return ai ? -1 : 1;
+    return ai ? followupTouchTime(b) - followupTouchTime(a) : 0;
+  };
+}
+
 function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next" | "leads"; commit: Commit }) {
   const [showForm, setShowForm] = useState(false);
   const [query, setQuery] = useState("");
@@ -1806,12 +1821,14 @@ function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next"
     .filter((student) => !sourceFilter || student.source === sourceFilter)
     .filter((student) => levelOk(student.lv))
     .filter((student) => matchesCustomerQuery(student.n ?? "", student.ph ?? "", `${student.source ?? ""} ${student.sourceOther ?? ""}`, studentCodeFor(student)));
+  visibleFormerRows.sort(interestedFirst((student) => leadFollowupValue(student)));
   const leads = sortLeads(leadPool
     .filter((lead) => leadBucket(lead) === bucket)
     .filter((lead) => !statusFilter || lead.followupCat === statusFilter)
     .filter((lead) => !sourceFilter || lead.source === sourceFilter)
     .filter((lead) => levelOk(lead.lv))
     .filter((lead) => matchesCustomerQuery(lead.n ?? "", lead.ph ?? "", `${lead.lv ?? ""} ${lead.nt ?? ""} ${lead.followupReason ?? ""} ${lead.source ?? ""} ${lead.sourceOther ?? ""}`, studentCodeFor(lead))));
+  leads.sort(interestedFirst((lead) => String(lead.followupCat ?? "")));
   const totalCount = leads.length + visibleFormerRows.length;
   return <><PageHead title={title} description={bucket === "next" ? "عملاء الراوند الجاي، ويظهر هنا أيضًا العملاء السابقون الذين لم يجددوا." : "إدارة الليدز وتصنيف المتابعة والمستوى المطلوب من قائمة واحدة."} actions={<><CopyAllNumbersButton phones={[...visibleFormerRows.map((student) => student.ph), ...leads.map((lead) => lead.ph)]} /><button className="btn" onClick={() => setShowForm((open) => !open)}><Plus size={16} />إضافة عميل</button></>} />
     {showForm && <LeadForm initialBucket={bucket} data={data} onClose={() => setShowForm(false)} commit={commit} />}
