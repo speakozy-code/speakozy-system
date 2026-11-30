@@ -1788,6 +1788,15 @@ function formerCustomerRows(data: AcademyData): Student[] {
   return candidates.filter((student, index) => !candidates.slice(0, index).some((seen) => sameStudentIdentity(student, seen)));
 }
 
+/** «مهتم» customers first, newest touch on top; everyone else keeps their order. */
+function interestedFirst<T extends { fu?: number; lu?: number; followupDoneAt?: number; ts?: number; formerAt?: number; fh?: unknown[] }>(category: (item: T) => string) {
+  return (a: T, b: T) => {
+    const ai = category(a) === "interested", bi = category(b) === "interested";
+    if (ai !== bi) return ai ? -1 : 1;
+    return ai ? followupTouchTime(b) - followupTouchTime(a) : 0;
+  };
+}
+
 function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next" | "leads"; commit: Commit }) {
   const [showForm, setShowForm] = useState(false);
   const [query, setQuery] = useState("");
@@ -1812,12 +1821,14 @@ function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next"
     .filter((student) => !sourceFilter || student.source === sourceFilter)
     .filter((student) => levelOk(student.lv))
     .filter((student) => matchesCustomerQuery(student.n ?? "", student.ph ?? "", `${student.source ?? ""} ${student.sourceOther ?? ""}`, studentCodeFor(student)));
+  visibleFormerRows.sort(interestedFirst((student) => leadFollowupValue(student)));
   const leads = sortLeads(leadPool
     .filter((lead) => leadBucket(lead) === bucket)
     .filter((lead) => !statusFilter || lead.followupCat === statusFilter)
     .filter((lead) => !sourceFilter || lead.source === sourceFilter)
     .filter((lead) => levelOk(lead.lv))
     .filter((lead) => matchesCustomerQuery(lead.n ?? "", lead.ph ?? "", `${lead.lv ?? ""} ${lead.nt ?? ""} ${lead.followupReason ?? ""} ${lead.source ?? ""} ${lead.sourceOther ?? ""}`, studentCodeFor(lead))));
+  leads.sort(interestedFirst((lead) => String(lead.followupCat ?? "")));
   const totalCount = leads.length + visibleFormerRows.length;
   return <><PageHead title={title} description={bucket === "next" ? "عملاء الراوند الجاي، ويظهر هنا أيضًا العملاء السابقون الذين لم يجددوا." : "إدارة الليدز وتصنيف المتابعة والمستوى المطلوب من قائمة واحدة."} actions={<><CopyAllNumbersButton phones={[...visibleFormerRows.map((student) => student.ph), ...leads.map((lead) => lead.ph)]} /><button className="btn" onClick={() => setShowForm((open) => !open)}><Plus size={16} />إضافة عميل</button></>} />
     {showForm && <LeadForm initialBucket={bucket} data={data} onClose={() => setShowForm(false)} commit={commit} />}
