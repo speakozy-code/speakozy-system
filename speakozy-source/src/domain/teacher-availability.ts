@@ -26,6 +26,28 @@ function occupyingGroups(data: AcademyData, teacher: string, today: string, igno
   });
 }
 
+export type ExtraSlot = NonNullable<TeacherHours["extraSlots"]>[number];
+
+export function teacherExtraSlots(data: AcademyData, teacher: string): ExtraSlot[] {
+  const row = data.teacherHours.find((item) => normalise(item.name) === normalise(teacher));
+  return Array.isArray(row?.extraSlots) ? row!.extraSlots! : [];
+}
+
+export function addTeacherExtraSlot(data: AcademyData, name: string, slot: ExtraSlot): void {
+  let row = data.teacherHours.find((item) => normalise(item.name) === normalise(name));
+  if (!row) { row = { name, active: true, updatedAt: Date.now() }; data.teacherHours.push(row); }
+  row.extraSlots = [...(row.extraSlots ?? []), slot];
+  row.updatedAt = Date.now();
+}
+
+/** Removes only a slot owner/admin added; group times are never touched here. */
+export function removeTeacherExtraSlot(data: AcademyData, name: string, slotId: string): void {
+  const row = data.teacherHours.find((item) => normalise(item.name) === normalise(name));
+  if (!row?.extraSlots) return;
+  row.extraSlots = row.extraSlots.filter((slot) => slot.id !== slotId);
+  row.updatedAt = Date.now();
+}
+
 export function teacherWorkDays(data: AcademyData, teacher: string): WorkDays | null {
   const row = data.teacherHours.find((item) => normalise(item.name) === normalise(teacher));
   return row?.workDays && typeof row.workDays === "object" ? row.workDays : null;
@@ -62,7 +84,11 @@ export function teacherWeek(data: AcademyData, teacher: string, today = toIsoDat
       const to = endMinutes(group);
       if (from < 0 || to <= from) return [];
       return [{ groupId: group.id, label: group.p ? `Private · ${group.lv ?? ""}` : String(group.lv ?? "جروب"), from, to, isPrivate: Boolean(group.p) }];
-    }).sort((a, b) => a.from - b.from);
+    }).concat(teacherExtraSlots(data, teacher).filter((slot) => Number(slot.day) === d).flatMap((slot) => {
+      const from = timeMinutes(slot.from);
+      let to = timeMinutes(slot.to); if (to === 0) to = 1440;
+      return from >= 0 && to > from ? [{ groupId: `extra-${slot.id}`, label: slot.label || "ميعاد خاص", from, to, isPrivate: false }] : [];
+    })).sort((a, b) => a.from - b.from);
     const free: FreeRange[] = [];
     if (window) {
       let cursor = window.from;

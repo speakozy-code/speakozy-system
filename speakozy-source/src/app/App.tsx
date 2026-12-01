@@ -9,7 +9,7 @@ import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, Lead, Prof
 import { canAccessFinance, canAccessMarketingAnalytics, isMarketingRole } from "../domain/permissions";
 import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
 import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightActiveSessions, feedbackSessionsDue, generateSessions, monthTeacherHours, plannedGroupEndDate, rescheduleGroupPreservingAttendance, rescheduleSession, restoreSession, scheduledSessionsOnDate, sessionsOf, teacherScheduleConflicts, teacherSessionsForMonth, weeklyScheduledHours } from "../domain/schedule";
-import { minutesToTime, saveTeacherWorkDays, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
+import { addTeacherExtraSlot, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
 import { studentJourney } from "../domain/student-journey";
 import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord } from "../domain/customer-stage";
@@ -134,6 +134,14 @@ function matchingLevel(value: unknown): string {
   return normalise(value).replace(/[\s._-]/g, "");
 }
 
+/** Teachers cannot write the shared data, so a dismissed slot notice is remembered on their device. */
+function seenSlotKeys(): string[] {
+  try { return JSON.parse(localStorage.getItem("speakozy-seen-slots") || "[]") as string[]; } catch { return []; }
+}
+function rememberSeenSlot(key: string) {
+  try { localStorage.setItem("speakozy-seen-slots", JSON.stringify([...seenSlotKeys(), key].slice(-60))); } catch { /* ignore */ }
+}
+
 function deriveNotices(data: AcademyData, role: Role, teacherName?: string): AppNotice[] {
   const teacherKey = normalise(teacherName ?? "");
   if (role === "teacher" && (!teacherKey || isTeacherNameArchived(data, teacherName))) return [];
@@ -245,6 +253,14 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
       if (!milestone || student.absenceFollowups?.[milestone]) return;
       notices.push({ id: `absence-${student.id}-${group.id}-${milestone}`, kind: "absence", title: milestone === "4" ? `تنبيه مهم: ${student.n || "طالب"}` : `متابعة غياب: ${student.n || "طالب"}`, description: milestone === "4" ? `غاب ${absent} جلسات؛ تواصل معه فورًا حتى لا يضطر لإعادة المستوى · ${displayGroupLabel(group, data)}` : `غاب جلستين؛ تواصل معه للاطمئنان والمتابعة · ${displayGroupLabel(group, data)}`, phone: student.ph, studentId: student.id, groupId: group.id, absenceMilestone: milestone });
     });
+  // Teachers get a notice for the personal slots owner/admin put in their table, on that weekday.
+  if (role === "teacher") {
+    const weekday = now.getDay();
+    const seen = seenSlotKeys();
+    teacherExtraSlots(data, teacherName ?? "").filter((slot) => Number(slot.day) === weekday && !seen.includes(`${slot.id}|${today}`)).forEach((slot) => {
+      notices.push({ id: `slot-${slot.id}-${today}`, kind: "slot", title: `عندك النهارده: ${slot.label || "ميعاد"}`, description: `${formatTime(slot.from)} – ${formatTime(slot.to)}`, slotId: slot.id, slotDate: today, slotTeacher: teacherName });
+    });
+  }
   // Teachers may see only an approaching end date for their own active groups.
   // Lead follow-ups, student-renewal decisions, and payment notices stay owner/admin-only.
   if (role === "teacher") return notices;
@@ -430,13 +446,14 @@ function AppShell() {
     setNoticeFocus({ kind: "student", id: notice.studentId });
     chooseTab(destination);
   };
-  const doneNotice = (notice: AppNotice) => academy.commit((draft) => applyNoticeDone(draft, notice, Date.now()), notice.kind === "feedback" ? "تم تسجيل إرسال الفيدباك." : "تم إنهاء الإشعار.");
+  const doneNotice = (notice: AppNotice) => notice.kind === "slot" ? (rememberSeenSlot(`${notice.slotId}|${notice.slotDate}`), setNoticePulse((value) => value + 1), academy.setToast({ text: "تمام.", tone: "success" })) : academy.commit((draft) => applyNoticeDone(draft, notice, Date.now()), notice.kind === "feedback" ? "تم تسجيل إرسال الفيدباك." : "تم إنهاء الإشعار.");
   const clearAllNotices = () => {
     if (!notices.length || !window.confirm(`مسح كل الإشعارات (${notices.length})؟ هتتسجل كلها «تمت المتابعة».`)) return;
     const list = [...notices];
     academy.commit((draft) => { const stamp = Date.now(); list.forEach((notice) => applyNoticeDone(draft, notice, stamp)); }, "تم مسح كل الإشعارات.");
   };
   const applyNoticeDone = (draft: AcademyData, notice: AppNotice, stamp: number) => {
+    if (notice.kind === "slot") return;
     const log = (item: { fd?: string; fh?: unknown[]; fu?: number; lu?: number; followupDoneAt?: number }) => { const history = Array.isArray(item.fh) ? item.fh : []; item.fh = [...history, { t: stamp, to: "", n: "تم إنهاء المتابعة" }].slice(-40); item.fd = ""; item.fu = stamp; item.lu = stamp; item.followupDoneAt = stamp; };
     if (notice.leadId) {
       const lead = draft.l.find((item) => item.id === notice.leadId);
@@ -2441,10 +2458,33 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
       {hours.details.length ? <div className="card-list">{hours.details.map((detail) => <div className="entity-card" key={detail.group.id}><div className="entity-card__top"><div><h3><button type="button" className="hours-group-link" onClick={() => onOpenGroup(detail.group)}>{detail.group.p ? privateStudentLabel(detail.group, data) : groupLabel(detail.group)}</button></h3><p>{detail.sessions} جلسة × {durationHours(detail.group)} ساعة</p></div><span className="tag">{Math.round(detail.hours * 100) / 100} ساعة</span></div><div className="entity-card__actions"><button className="btn btn--ghost btn--small" onClick={() => onOpenGroup(detail.group)}>فتح الجروب</button></div></div>)}</div> : <div className="empty">لا توجد جلسات بهذا الشهر والراوند للمدرس المختار.</div>}
     </details>
     <TeacherSessionSchedule groups={groups} data={data} month={month} onOpenGroup={onOpenGroup} />
-     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجروبات التي لم يمر تاريخ آخر جلسة لها تظهر هنا؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div><Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} /></section>
+     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجروبات التي لم يمر تاريخ آخر جلسة لها تظهر هنا؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div>{profile.role !== "teacher" && teacher && <ExtraSlotForm teacher={teacher} commit={commit} />}<Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} extras={teacher ? teacherExtraSlots(data, teacher) : []} onRemoveExtra={profile.role !== "teacher" && teacher ? (id) => { if (window.confirm("حذف الميعاد ده من جدول المدرس؟")) commit((draft) => removeTeacherExtraSlot(draft, teacher, id), "تم حذف الميعاد."); } : undefined} /></section>
   </>;
 }
-function Timetable({ groups, data, onOpenGroup }: { groups: AcademyGroup[]; data: AcademyData; onOpenGroup: (group: AcademyGroup) => void }) {
+function ExtraSlotForm({ teacher, commit }: { teacher: string; commit: Commit }) {
+  const [day, setDay] = useState("6");
+  const [from, setFrom] = useState("17:00");
+  const [to, setTo] = useState("18:00");
+  const [label, setLabel] = useState("");
+  const [error, setError] = useState("");
+  const add = () => {
+    const end = to === "00:00" ? "24:00" : to;
+    if (!from || !to || end <= from) { setError("النهاية لازم تكون بعد البداية."); return; }
+    setError("");
+    commit((draft) => addTeacherExtraSlot(draft, teacher, { id: uid(), day: Number(day), from, to, label: label.trim() }), "تمت إضافة الميعاد لجدول المدرس.");
+    setLabel("");
+  };
+  return <div className="extra-slot-form">
+    <div className="field"><label>اليوم</label><select value={day} onChange={(event) => setDay(event.target.value)}>{WEEKDAYS.map((item) => <option key={item.d} value={item.d}>{item.n}</option>)}</select></div>
+    <div className="field"><label>من</label><input type="time" value={from} onChange={(event) => setFrom(event.target.value)} /></div>
+    <div className="field"><label>إلى</label><input type="time" value={to} onChange={(event) => setTo(event.target.value)} /></div>
+    <div className="field"><label>الوصف (اختياري)</label><input value={label} placeholder="مثلًا: مقابلة، تحضير، اجتماع" onChange={(event) => setLabel(event.target.value)} /></div>
+    <button type="button" className="btn" onClick={add}>إضافة ميعاد</button>
+    {error && <div className="notice notice--warning" role="alert">{error}</div>}
+  </div>;
+}
+
+function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { groups: AcademyGroup[]; data: AcademyData; onOpenGroup: (group: AcademyGroup) => void; extras?: { id: string; day: number; from: string; to: string; label?: string }[]; onRemoveExtra?: (id: string) => void }) {
   const slots = Array.from({ length: 16 }, (_, index) => index + 8);
   const occupied: Record<number, Record<number, boolean>> = {};
   WEEKDAYS.forEach((day) => { occupied[day.d] = {}; });
@@ -2453,15 +2493,17 @@ function Timetable({ groups, data, onOpenGroup }: { groups: AcademyGroup[]; data
     {WEEKDAYS.map((day) => {
       if (occupied[day.d][hour]) return null;
       const starts = groups.filter((group) => Math.floor(Number(group.t1?.split(":")[0])) === hour && String(group.d ?? "").includes(day.n));
-      if (!starts.length) return <td key={day.d} />;
-      const end = Math.max(...starts.map((group) => hour + Math.max(1, Math.ceil(durationHours(group)))));
+      const extraStarts = extras.filter((slot) => Number(slot.day) === day.d && Math.floor(Number(slot.from.split(":")[0])) === hour);
+      if (!starts.length && !extraStarts.length) return <td key={day.d} />;
+      const extraHours = (slot: { from: string; to: string }) => { const [fh, fm] = slot.from.split(":").map(Number); const [th, tm] = (slot.to === "00:00" ? "24:00" : slot.to).split(":").map(Number); return Math.max(1, Math.ceil(((th * 60 + tm) - (fh * 60 + fm)) / 60)); };
+      const end = Math.max(...starts.map((group) => hour + Math.max(1, Math.ceil(durationHours(group)))), ...extraStarts.map((slot) => hour + extraHours(slot)));
       const rowSpan = Math.max(1, Math.min(24 - hour, end - hour));
       for (let slot = hour + 1; slot < hour + rowSpan; slot += 1) occupied[day.d][slot] = true;
       return <td key={day.d} rowSpan={rowSpan}>{starts.map((group) => {
         const name = group.p ? privateStudentLabel(group, data) : [roundName(data.r.find((round) => round.id === group.r)), group.lv, teacherDisplayName(data, group.tc)].filter(Boolean).join(" · ");
         const complete = [name, group.d, groupTime(group)].filter(Boolean).join(" · ");
         return <button type="button" className="schedule-block" key={group.id} title={complete} aria-label={complete} style={{ background: colourForGroup(group) }} onClick={() => onOpenGroup(group)}><strong>{name}</strong><br /><small>{group.d} · {groupTime(group)}</small></button>;
-      })}</td>;
+      })}{extraStarts.map((slot) => <div className="schedule-block schedule-block--extra" key={slot.id}><strong>{slot.label || "ميعاد خاص"}</strong><br /><small dir="ltr">{formatTime(slot.from)} – {formatTime(slot.to)}</small>{onRemoveExtra && <button type="button" className="schedule-block__remove" aria-label="حذف الميعاد" onClick={() => onRemoveExtra(slot.id)}><X size={13} /></button>}</div>)}</td>;
     })}
   </tr>)}</tbody></table></div>;
 }
