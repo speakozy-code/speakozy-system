@@ -52,7 +52,7 @@ try {
   const { retentionByMonth } = require(join(tempRoot, "domain/retention.js"));
   const { planDuplicateCleanup, applyDuplicateCleanup, undoDuplicateCleanup, cleanupBatches } = require(join(tempRoot, "domain/duplicate-cleanup.js"));
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
-  const { saveTeacherWorkDays, teacherWeek } = require(join(tempRoot, "domain/teacher-availability.js"));
+  const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot } = require(join(tempRoot, "domain/teacher-availability.js"));
   const { customerStage, findLiveDuplicates, hasActiveStudentEnrollment, endedPrivateWithoutPlace, outsideDuplicates } = require(join(tempRoot, "domain/customer-stage.js"));
   const { addAutomaticFormerCustomerCopies } = require(join(tempRoot, "domain/automatic-former-copies.js"));
   const { previewData } = require(join(tempRoot, "domain/demo.js"));
@@ -597,6 +597,12 @@ try {
     assert.equal(hasActiveStudentEnrollment(onOff.m[0], onOff), true, "running group counts as active");
     onOff.g[0].on = false;
     assert.equal(hasActiveStudentEnrollment(onOff.m[0], onOff), false, "a stopped group is not a running enrollment"); }
+  { const slotData = { ...availData, teacherHours: [] };
+    addTeacherExtraSlot(slotData, "Mona", { id: "x1", day: 0, from: "19:00", to: "20:00", label: "اجتماع" });
+    assert.deepEqual(teacherWeek(slotData, "Mona", "2026-11-25").find((d) => d.day === 0).free.map(hours), ["17-19", "20-24"], "an owner-added slot blocks the teacher's free time");
+    removeTeacherExtraSlot(slotData, "Mona", "x1");
+    assert.deepEqual(teacherWeek(slotData, "Mona", "2026-11-25").find((d) => d.day === 0).free.map(hours), ["17-24"], "removing the slot frees the time again");
+    assert.equal(slotData.g.length, availData.g.length, "slots never touch groups"); }
   const stoppedRoundData = { ...archiveData, r: archiveData.r.map((round) => round.id === "round-active" ? { ...round, on: false } : round) };
   assert.equal(currentStudentCounts(stoppedRoundData).total, 1, "stopping a round removes its group students from current dashboard totals while Private remains active");
   assert.equal(retentionByMonth(stoppedRoundData).flatMap((row) => row.registrations).some((row) => row.student.id === "student-active-group"), true, "stopping a round does not erase its non-archived cohort from retention");

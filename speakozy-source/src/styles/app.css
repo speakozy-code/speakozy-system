@@ -582,3 +582,8 @@ input,select,textarea{border-radius:11px}
 .student-actions-panel>summary{background:#12ce90;color:#04231A;border-radius:10px;font-size:13px}
 .student-actions-panel>summary svg{color:#04231A}
 .student-actions-panel[open]>summary{border-bottom:0;border-radius:10px 10px 0 0}
+/* Owner/admin-added teacher slots */
+.extra-slot-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin:0 0 14px;padding:12px;border:1px dashed #d5dbe3;border-radius:14px;background:#fff}
+.extra-slot-form .field{min-width:120px;flex:1 1 120px}
+.schedule-block--extra{position:relative;display:block;background:#eef1f5!important;color:#0b1220;border:1.5px dashed #98a2b3;border-radius:10px;padding:6px 8px 6px 28px;text-align:start}
+.schedule-block__remove{position:absolute;top:4px;left:4px;width:22px;height:22px;border-radius:50%;border:0;background:#fde8e8;color:#b4282d;display:flex;align-items:center;justify-content:center;cursor:pointer}

@@ -164,6 +164,8 @@ export interface TeacherHours {
   weeklyHours?: number;
   /** Working days by weekday number (0=Sunday..6=Saturday) with the hours the teacher works. Absent = not configured. */
   workDays?: Record<string, { from: string; to: string }>;
+  /** Busy times owner/admin add to the teacher's weekly table (not groups). day: 0=Sunday..6=Saturday. */
+  extraSlots?: { id: string; day: number; from: string; to: string; label?: string }[];
   active?: boolean;
   archivedAt?: number;
   deletedAt?: number;
@@ -210,7 +212,10 @@ export interface Profile {
 
 export interface AppNotice {
   id: string;
-  kind: "lead" | "student" | "round" | "payment" | "absence" | "feedback";
+  kind: "lead" | "student" | "round" | "payment" | "absence" | "feedback" | "slot";
+  slotId?: string;
+  slotDate?: string;
+  slotTeacher?: string;
   feedbackMilestone?: FeedbackMilestone;
   renewalReminderMilestone?: RenewalReminderMilestone;
   absenceMilestone?: "2" | "4";
