@@ -1026,6 +1026,13 @@ function TeacherFreeTime({ data, teacher, onPick, ignoreGroupId }: { data: Acade
   </div>;
 }
 
+/** Date of the 8th session from a start date and the chosen days ("" when it cannot be worked out). */
+function eighthSessionDate(days?: string, start?: string): string {
+  if (!days || !start) return "";
+  const sessions = generateSessions({ id: "plan", r: "", p: 0, lv: "", d: days, s: start, e: "", ss: null } as AcademyGroup);
+  return sessions.length === 8 ? String(sessions[7].d ?? sessions[7].k).slice(0, 10) : "";
+}
+
 function GroupForm({ data, profile, teacherAccounts, isPrivate, onCancel, onCreated, commit }: { data: AcademyData; profile: Profile; teacherAccounts: TeacherAccount[]; isPrivate: boolean; onCancel: () => void; onCreated?: (id: string) => void; commit: Commit }) {
   const [name, setName] = useState("");
   const [lookup, setLookup] = useState("");
@@ -1046,6 +1053,8 @@ function GroupForm({ data, profile, teacherAccounts, isPrivate, onCancel, onCrea
   const [capacity, setCapacity] = useState("");
   const [formError, setFormError] = useState("");
   const [round, setRound] = useState(data.cur);
+  // The end date follows the start date and days: the 8th session. It can still be edited by hand.
+  useEffect(() => { const auto = eighthSessionDate(days, startDate); if (auto) setEndDate(auto); }, [days, startDate]);
   const teachers = useMemo(() => teacherNames(data, teacherAccounts), [data, teacherAccounts]);
   const loadPrivateStudent = () => {
     const value = lookup.trim();
@@ -1114,7 +1123,7 @@ function GroupForm({ data, profile, teacherAccounts, isPrivate, onCancel, onCrea
       <div className="field"><label>من</label><input type="time" value={start} onChange={(event) => setStart(event.target.value)} required={isPrivate} /></div>
       <div className="field"><label>إلى</label><input type="time" value={end} onChange={(event) => setEnd(event.target.value)} required={isPrivate} /></div>
       <div className="field"><label>تاريخ البداية</label><input type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required={isPrivate} /></div>
-      <div className="field"><label>تاريخ النهاية</label><input type="date" value={endDate} onChange={(event) => { setEndDate(event.target.value); setFormError(""); }} required={isPrivate} /></div>
+      <div className="field"><label>تاريخ النهاية <small>(تلقائي: السيشن الـ8)</small></label><input type="date" value={endDate} onChange={(event) => { setEndDate(event.target.value); setFormError(""); }} required={isPrivate} /></div>
       {formError && <div className="notice notice--warning span-2" role="alert">{formError}</div>}
       <button className="btn" type="submit"><Plus size={16} />{isPrivate ? "حفظ Private" : "حفظ الجروب"}</button>
     </form>
@@ -1252,13 +1261,13 @@ function EditableGroup({ group, student, data, teacherAccounts, commit, onClose 
     </>}
     {group.p && !student && <div className="field"><label>اسم الطالب / اسم الجروب</label><input value={draft.lv} onChange={(event) => setDraft({ ...draft, lv: event.target.value })} /></div>}
     {!group.p && <div className="field"><label>مستوى الجروب</label><select value={draft.lv} onChange={(event) => setDraft({ ...draft, lv: event.target.value })}><option value="">اختر المستوى</option>{legacyLevel && <option value={draft.lv}>{draft.lv} · مستوى سابق</option>}{LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}</select></div>}
-    <div className="field"><label>الأيام</label><select value={draft.d} onChange={(event) => setDraft({ ...draft, d: event.target.value })}><option>السبت والثلاثاء</option><option>الأحد والأربعاء</option><option>الاثنين والخميس</option></select></div>
+    <div className="field"><label>الأيام</label><select value={draft.d} onChange={(event) => { const d = event.target.value; const auto = eighthSessionDate(d, draft.s); setDraft({ ...draft, d, ...(auto ? { e: auto } : {}) }); }}><option>السبت والثلاثاء</option><option>الأحد والأربعاء</option><option>الاثنين والخميس</option></select></div>
     <div className="field"><label>المدرس</label><select value={draft.tc} onChange={(event) => setDraft({ ...draft, tc: event.target.value })}><option value="">اختر المدرس</option>{legacyTeacher && <option value={draft.tc}>{isTeacherNameArchived(data, draft.tc) ? "مدرس مؤرشف · التكليف الحالي محفوظ" : `${draft.tc} · مدرس قديم`}</option>}{teachers.map((name) => <option key={name} value={name}>{name}</option>)}</select>{legacyTeacher && <small>الاسم الحالي محفوظ للسجل؛ اختر مدرسًا نشطًا لأي تعيين جديد.</small>}</div>
-    {draft.tc && <TeacherFreeTime data={data} teacher={draft.tc} ignoreGroupId={group.id} onPick={(day, from, to) => setDraft((current) => { const pair = ["السبت والثلاثاء", "الأحد والأربعاء", "الاثنين والخميس"].find((option) => groupDays({ d: option } as AcademyGroup).includes(day)); return { ...current, t1: minutesToTime(from), t2: minutesToTime(to), ...(pair ? { d: pair } : {}) }; })} />}
+    {draft.tc && <TeacherFreeTime data={data} teacher={draft.tc} ignoreGroupId={group.id} onPick={(day, from, to) => setDraft((current) => { const pair = ["السبت والثلاثاء", "الأحد والأربعاء", "الاثنين والخميس"].find((option) => groupDays({ d: option } as AcademyGroup).includes(day)); return { ...current, t1: minutesToTime(from), t2: minutesToTime(to), ...(pair ? { d: pair, ...(eighthSessionDate(pair, current.s) ? { e: eighthSessionDate(pair, current.s) } : {}) } : {}) }; })} />}
     <div className="field"><label>من الساعة</label><input type="time" value={draft.t1} onChange={(event) => setDraft({ ...draft, t1: event.target.value })} /></div>
     <div className="field"><label>إلى الساعة</label><input type="time" value={draft.t2} onChange={(event) => setDraft({ ...draft, t2: event.target.value })} /></div>
-    <div className="field"><label>تاريخ البداية</label><input type="date" value={draft.s} onChange={(event) => setDraft({ ...draft, s: event.target.value })} /></div>
-    <div className="field"><label>تاريخ النهاية</label><input type="date" value={draft.e} onChange={(event) => setDraft({ ...draft, e: event.target.value })} /></div>
+    <div className="field"><label>تاريخ البداية</label><input type="date" value={draft.s} onChange={(event) => { const s = event.target.value; const auto = eighthSessionDate(draft.d, s); setDraft({ ...draft, s, ...(auto ? { e: auto } : {}) }); }} /></div>
+    <div className="field"><label>تاريخ النهاية <small>(تلقائي: السيشن الـ8)</small></label><input type="date" value={draft.e} onChange={(event) => setDraft({ ...draft, e: event.target.value })} /></div>
     {!group.p && <div className="field"><label>سعة الجروب (اختياري)</label><input type="number" min="1" max="100" value={draft.capacity} onChange={(event) => setDraft({ ...draft, capacity: event.target.value })} placeholder="بدون حد محدد" /></div>}
     <button className="btn group-editor__save" disabled={!groupName || !draft.tc.trim()} onClick={save}>{group.p ? "حفظ بيانات Private" : "حفظ الجروب"}</button>
   </div>;
