@@ -2403,9 +2403,11 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
     else if (roundFilter && roundFilter !== "pv" && !monthRoundIds.includes(roundFilter)) setRoundFilter("");
   }, [includesPrivate, month, monthRoundKey, roundFilter]);
   const groups = monthGroups.filter((group) => !roundFilter || (roundFilter === "pv" ? Boolean(group.p) : !group.p && group.r === roundFilter));
+  // only what is running now: a group or Private shows from its start date until its last session
   const timetableGroups = groups.filter((group) => {
     const endDate = plannedGroupEndDate(group);
-    return !endDate || endDate >= today;
+    const startDate = String(group.s ?? "").slice(0, 10);
+    return (!endDate || endDate >= today) && (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate <= today);
   });
   const record = data.teacherHours.find((row) => normalise(row.name) === normalise(teacher));
   const [weekly, setWeekly] = useState(String(record?.weeklyHours ?? ""));
@@ -2474,7 +2476,7 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
       {hours.details.length ? <div className="card-list">{hours.details.map((detail) => <div className="entity-card" key={detail.group.id}><div className="entity-card__top"><div><h3><button type="button" className="hours-group-link" onClick={() => onOpenGroup(detail.group)}>{detail.group.p ? privateStudentLabel(detail.group, data) : groupLabel(detail.group)}</button></h3><p>{detail.sessions} جلسة × {durationHours(detail.group)} ساعة</p></div><span className="tag">{Math.round(detail.hours * 100) / 100} ساعة</span></div><div className="entity-card__actions"><button className="btn btn--ghost btn--small" onClick={() => onOpenGroup(detail.group)}>فتح الجروب</button></div></div>)}</div> : <div className="empty">لا توجد جلسات بهذا الشهر والراوند للمدرس المختار.</div>}
     </details>
     <TeacherSessionSchedule groups={groups} data={data} month={month} onOpenGroup={onOpenGroup} />
-     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجروبات التي لم يمر تاريخ آخر جلسة لها تظهر هنا؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div>{profile.role !== "teacher" && teacher && <ExtraSlotForm data={data} teacher={teacher} commit={commit} />}<Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} extras={teacher ? teacherExtraSlots(data, teacher) : []} onRemoveExtra={profile.role !== "teacher" && teacher ? (id) => { if (window.confirm("حذف الميعاد ده من جدول المدرس؟")) commit((draft) => removeTeacherExtraSlot(draft, teacher, id), "تم حذف الميعاد."); } : undefined} /></section>
+     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجروبات اللي بدأت ولسه مخلصتش بس هي اللي بتظهر هنا (اللي لسه ميعاد بدايته مجاش مش بيظهر قبل يومه)؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div>{profile.role !== "teacher" && teacher && <ExtraSlotForm data={data} teacher={teacher} commit={commit} />}<Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} extras={teacher ? teacherExtraSlots(data, teacher) : []} onRemoveExtra={profile.role !== "teacher" && teacher ? (id) => { if (window.confirm("حذف الميعاد ده من جدول المدرس؟")) commit((draft) => removeTeacherExtraSlot(draft, teacher, id), "تم حذف الميعاد."); } : undefined} /></section>
   </>;
 }
 function ExtraSlotForm({ data, teacher, commit }: { data: AcademyData; teacher: string; commit: Commit }) {
