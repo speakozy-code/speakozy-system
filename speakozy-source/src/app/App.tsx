@@ -1018,18 +1018,26 @@ function clockLabel(minutes: number) { return minutes >= 1440 ? "12:00 AM" : for
 
 function TeacherFreeTime({ data, teacher, onPick, ignoreGroupId }: { data: AcademyData; teacher: string; onPick?: (day: number, from: number, to: number) => void; ignoreGroupId?: string }) {
   const week = useMemo(() => teacherWeek(data, teacher, toIsoDate(), ignoreGroupId), [data, teacher, ignoreGroupId]);
-  return <div className="field span-2 teacher-free">
-    <label>مواعيد {teacher} الفاضية{teacherWorkDays(data, teacher) ? " (داخل أيام وساعات عمله)" : " (لسه ما اتحددتش أيام عمله: من 5 مساءً لـ12 بالليل)"}</label>
-    <div className="teacher-free__grid">{week.map((day) => <div className="teacher-free__day" key={day.day}>
-      <strong>{day.name}</strong>
-      <div className="teacher-free__ranges">
-        {!day.works ? <span className="tag tag--muted">إجازة</span> : day.free.length ? day.free.map((range) => onPick
-          ? <button type="button" className="teacher-free__chip" key={range.from} onClick={() => onPick(day.day, range.from, range.to)} title="اضغط لتعبئة الموعد">{clockLabel(range.from)} – {clockLabel(range.to)}</button>
-          : <span className="teacher-free__chip" key={range.from}>{clockLabel(range.from)} – {clockLabel(range.to)}</span>) : <span className="tag tag--danger">مشغول</span>}
-      </div>
-      {day.busy.length > 0 && <small dir="rtl">مشغول: {day.busy.map((block) => `${block.label} ${clockLabel(block.from)}–${clockLabel(block.to)}`).join("، ")}</small>}
-    </div>)}</div>
-    {onPick && <small>اضغط على أي فترة فاضية وهتتعبّى «من/إلى» والأيام تلقائيًا، وتقدر تعدّل بعدها.</small>}
+  return <div className="field teacher-free">
+    <label>مواعيد {teacher}{teacherWorkDays(data, teacher) ? " (داخل أيام وساعات عمله)" : " (لسه ما اتحددتش أيام عمله: من 5 مساءً لـ12 بالليل)"}</label>
+    <div className="teacher-free__grid">{week.map((day) => {
+      const items = [
+        ...day.free.filter((range) => range.to - range.from >= 15).map((range) => ({ kind: "free" as const, from: range.from, to: range.to, label: "فاضي" })),
+        ...day.busy.map((block) => ({ kind: "busy" as const, from: block.from, to: block.to, label: block.label }))
+      ].sort((a, b) => a.from - b.from);
+      return <div className={`teacher-free__day ${day.works ? "" : "is-off"}`} key={day.day}>
+        <strong>{day.name}</strong>
+        {!day.works && !items.length ? <span className="teacher-free__off">إجازة</span> : items.map((item) => {
+          const time = <span className="teacher-free__time" dir="ltr">{clockLabel(item.from)} – {clockLabel(item.to)}</span>;
+          if (item.kind === "busy") return <div className="teacher-free__slot is-busy" key={`b${item.from}-${item.label}`} title={item.label}>{time}<span className="teacher-free__what">{item.label}</span></div>;
+          return onPick
+            ? <button type="button" className="teacher-free__slot is-free" key={`f${item.from}`} onClick={() => onPick(day.day, item.from, item.to)} title="اضغط لتعبئة الموعد">{time}<span className="teacher-free__what">فاضي</span></button>
+            : <div className="teacher-free__slot is-free" key={`f${item.from}`}>{time}<span className="teacher-free__what">فاضي</span></div>;
+        })}
+        {day.works && !day.free.some((range) => range.to - range.from >= 15) && <span className="teacher-free__full">مفيش وقت فاضي</span>}
+      </div>;
+    })}</div>
+    {onPick && <small>الأخضر فاضي والرمادي مشغول. اضغط على أي فترة فاضية وهتتعبّى «من/إلى» والأيام تلقائيًا، وتقدر تعدّل بعدها.</small>}
   </div>;
 }
 
