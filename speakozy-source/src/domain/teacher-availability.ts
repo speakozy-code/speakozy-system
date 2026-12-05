@@ -40,6 +40,15 @@ export function addTeacherExtraSlot(data: AcademyData, name: string, slot: Extra
   row.updatedAt = Date.now();
 }
 
+/** What already takes this teacher's time on that day and overlaps [from, to): his running/upcoming groups and Private, and slots added before. */
+export function extraSlotClashes(data: AcademyData, teacher: string, day: number, from: string, to: string, today = toIsoDate()): BusyBlock[] {
+  const start = timeMinutes(from);
+  let end = timeMinutes(to); if (end === 0) end = 1440;
+  if (start < 0 || end <= start) return [];
+  const week = teacherWeek(data, teacher, today).find((item) => item.day === Number(day));
+  return (week?.busy ?? []).filter((block) => start < block.to && end > block.from);
+}
+
 /** Removes only a slot owner/admin added; group times are never touched here. */
 export function removeTeacherExtraSlot(data: AcademyData, name: string, slotId: string): void {
   const row = data.teacherHours.find((item) => normalise(item.name) === normalise(name));
