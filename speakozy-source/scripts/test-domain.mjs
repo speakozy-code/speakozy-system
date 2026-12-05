@@ -52,7 +52,7 @@ try {
   const { retentionByMonth } = require(join(tempRoot, "domain/retention.js"));
   const { planDuplicateCleanup, applyDuplicateCleanup, undoDuplicateCleanup, cleanupBatches } = require(join(tempRoot, "domain/duplicate-cleanup.js"));
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
-  const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot } = require(join(tempRoot, "domain/teacher-availability.js"));
+  const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot, extraSlotClashes } = require(join(tempRoot, "domain/teacher-availability.js"));
   const { customerStage, findLiveDuplicates, hasActiveStudentEnrollment, endedPrivateWithoutPlace, outsideDuplicates } = require(join(tempRoot, "domain/customer-stage.js"));
   const { addAutomaticFormerCustomerCopies } = require(join(tempRoot, "domain/automatic-former-copies.js"));
   const { previewData } = require(join(tempRoot, "domain/demo.js"));
@@ -664,6 +664,15 @@ try {
     assert.deepEqual(activeGroups(stopData).map((g) => g.id), ["g-on"], "a stopped group is left out of active groups");
     const busyDays = teacherWeek(stopData, "Ali", "2026-01-01").filter((d) => d.busy.length).map((d) => d.day);
     assert.ok(!busyDays.includes(2) && !busyDays.includes(5), "a stopped group does not take the teacher's time");
+  }
+  {
+    const clashData = { r: [{ id: "r1", on: true }], g: [{ id: "g1", r: "r1", tc: "Ahmed", d: "الأحد والأربعاء", t1: "19:00", t2: "21:00", s: "2026-01-01" }], m: [], l: [], attendance: [], teacherHours: [] };
+    const sunday = teacherWeek(clashData, "Ahmed", "2026-01-01").find((d) => d.busy.length)?.day;
+    assert.ok(sunday !== undefined, "test group takes the teacher's time");
+    assert.equal(extraSlotClashes(clashData, "Ahmed", sunday, "20:00", "20:30", "2026-01-01").length, 1, "a slot inside a group's time is refused");
+    assert.equal(extraSlotClashes(clashData, "Ahmed", sunday, "21:00", "21:30", "2026-01-01").length, 0, "a slot right after the group is fine");
+    addTeacherExtraSlot(clashData, "Ahmed", { id: "x1", day: sunday, from: "21:00", to: "21:30", label: "تحديد مستوى" });
+    assert.equal(extraSlotClashes(clashData, "Ahmed", sunday, "21:15", "22:00", "2026-01-01").length, 1, "a slot over an added slot is refused");
   }
   console.log("All domain tests passed: schedules, two-week student reminders, weekly lead reminders, no-renewal cohort continuity, former-customer copies, archive boundaries, capacity, finance roles, and attendance snapshot merge/conflict handling.");
 } finally {

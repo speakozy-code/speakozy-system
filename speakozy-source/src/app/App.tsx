@@ -7,9 +7,9 @@ import {
 import { useAcademy } from "./useAcademy";
 import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, Lead, Profile, RenewalReminderMilestone, Role, Session, Student, StudentDestinationTab, StudentKind, TeacherAccount, WorkScript, WorkScriptKind } from "../domain/types";
 import { canAccessFinance, canAccessMarketingAnalytics, isMarketingRole } from "../domain/permissions";
-import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
+import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupStartMinutes, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
 import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightActiveSessions, feedbackSessionsDue, generateSessions, monthTeacherHours, plannedGroupEndDate, rescheduleGroupPreservingAttendance, rescheduleSession, restoreSession, scheduledSessionsOnDate, sessionsOf, teacherScheduleConflicts, teacherSessionsForMonth, weeklyScheduledHours } from "../domain/schedule";
-import { addTeacherExtraSlot, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
+import { addTeacherExtraSlot, extraSlotClashes, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
 import { studentJourney } from "../domain/student-journey";
 import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord } from "../domain/customer-stage";
@@ -2474,10 +2474,10 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
       {hours.details.length ? <div className="card-list">{hours.details.map((detail) => <div className="entity-card" key={detail.group.id}><div className="entity-card__top"><div><h3><button type="button" className="hours-group-link" onClick={() => onOpenGroup(detail.group)}>{detail.group.p ? privateStudentLabel(detail.group, data) : groupLabel(detail.group)}</button></h3><p>{detail.sessions} جلسة × {durationHours(detail.group)} ساعة</p></div><span className="tag">{Math.round(detail.hours * 100) / 100} ساعة</span></div><div className="entity-card__actions"><button className="btn btn--ghost btn--small" onClick={() => onOpenGroup(detail.group)}>فتح الجروب</button></div></div>)}</div> : <div className="empty">لا توجد جلسات بهذا الشهر والراوند للمدرس المختار.</div>}
     </details>
     <TeacherSessionSchedule groups={groups} data={data} month={month} onOpenGroup={onOpenGroup} />
-     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجروبات التي لم يمر تاريخ آخر جلسة لها تظهر هنا؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div>{profile.role !== "teacher" && teacher && <ExtraSlotForm teacher={teacher} commit={commit} />}<Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} extras={teacher ? teacherExtraSlots(data, teacher) : []} onRemoveExtra={profile.role !== "teacher" && teacher ? (id) => { if (window.confirm("حذف الميعاد ده من جدول المدرس؟")) commit((draft) => removeTeacherExtraSlot(draft, teacher, id), "تم حذف الميعاد."); } : undefined} /></section>
+     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجروبات التي لم يمر تاريخ آخر جلسة لها تظهر هنا؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div>{profile.role !== "teacher" && teacher && <ExtraSlotForm data={data} teacher={teacher} commit={commit} />}<Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} extras={teacher ? teacherExtraSlots(data, teacher) : []} onRemoveExtra={profile.role !== "teacher" && teacher ? (id) => { if (window.confirm("حذف الميعاد ده من جدول المدرس؟")) commit((draft) => removeTeacherExtraSlot(draft, teacher, id), "تم حذف الميعاد."); } : undefined} /></section>
   </>;
 }
-function ExtraSlotForm({ teacher, commit }: { teacher: string; commit: Commit }) {
+function ExtraSlotForm({ data, teacher, commit }: { data: AcademyData; teacher: string; commit: Commit }) {
   const [day, setDay] = useState("6");
   const [from, setFrom] = useState("17:00");
   const [to, setTo] = useState("18:00");
@@ -2486,6 +2486,12 @@ function ExtraSlotForm({ teacher, commit }: { teacher: string; commit: Commit })
   const add = () => {
     const end = to === "00:00" ? "24:00" : to;
     if (!from || !to || end <= from) { setError("النهاية لازم تكون بعد البداية."); return; }
+    const clashes = extraSlotClashes(data, teacher, Number(day), from, to);
+    if (clashes.length) {
+      const what = clashes.map((block) => `${block.groupId.startsWith("extra-") ? block.label : block.isPrivate ? block.label : `جروب ${block.label}`} (${formatTime(minutesToTime(block.from))} – ${formatTime(minutesToTime(block.to))})`).join("، ");
+      setError(`مش هينفع: المدرس عنده بالفعل في الوقت ده ${what}. اختار وقت تاني.`);
+      return;
+    }
     setError("");
     commit((draft) => addTeacherExtraSlot(draft, teacher, { id: uid(), day: Number(day), from, to, label: label.trim() }), "تمت إضافة الميعاد لجدول المدرس.");
     setLabel("");
@@ -2508,18 +2514,34 @@ function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { 
     <td className="schedule__time">{formatTime(`${String(hour).padStart(2, "0")}:00`)} – {formatTime(`${String((hour + 1) % 24).padStart(2, "0")}:00`)}</td>
     {WEEKDAYS.map((day) => {
       if (occupied[day.d][hour]) return null;
-      const starts = groups.filter((group) => Math.floor(Number(group.t1?.split(":")[0])) === hour && String(group.d ?? "").includes(day.n));
-      const extraStarts = extras.filter((slot) => Number(slot.day) === day.d && Math.floor(Number(slot.from.split(":")[0])) === hour);
+      const groupStart = (group: AcademyGroup) => groupStartMinutes(group);
+      const groupEnd = (group: AcademyGroup) => groupStart(group) + Math.max(60, Math.round(durationHours(group) * 60));
+      const slotStart = (slot: { from: string }) => { const [h, m] = slot.from.split(":").map(Number); return h * 60 + (m || 0); };
+      const slotEnd = (slot: { to: string }) => { const [h, m] = (slot.to === "00:00" ? "24:00" : slot.to).split(":").map(Number); return h * 60 + (m || 0); };
+      const dayGroups = groups.filter((group) => groupDays(group).includes(day.d) && groupStart(group) >= 0);
+      const dayExtras = extras.filter((slot) => Number(slot.day) === day.d);
+      // the cell starts at this hour and grows while something else starts inside it, so nothing gets hidden under a long block
+      let endHour = hour + 1;
+      let starts: AcademyGroup[] = []; let extraStarts: typeof extras = [];
+      for (;;) {
+        starts = dayGroups.filter((group) => Math.floor(groupStart(group) / 60) >= hour && Math.floor(groupStart(group) / 60) < endHour);
+        extraStarts = dayExtras.filter((slot) => Math.floor(slotStart(slot) / 60) >= hour && Math.floor(slotStart(slot) / 60) < endHour);
+        if (!starts.length && !extraStarts.length) break;
+        const next = Math.max(endHour, ...starts.map((group) => Math.ceil(groupEnd(group) / 60)), ...extraStarts.map((slot) => Math.ceil(slotEnd(slot) / 60)));
+        if (next === endHour) break;
+        endHour = Math.min(24, next);
+      }
       if (!starts.length && !extraStarts.length) return <td key={day.d} />;
-      const extraHours = (slot: { from: string; to: string }) => { const [fh, fm] = slot.from.split(":").map(Number); const [th, tm] = (slot.to === "00:00" ? "24:00" : slot.to).split(":").map(Number); return Math.max(1, Math.ceil(((th * 60 + tm) - (fh * 60 + fm)) / 60)); };
-      const end = Math.max(...starts.map((group) => hour + Math.max(1, Math.ceil(durationHours(group)))), ...extraStarts.map((slot) => hour + extraHours(slot)));
-      const rowSpan = Math.max(1, Math.min(24 - hour, end - hour));
+      const rowSpan = Math.max(1, Math.min(24 - hour, endHour - hour));
       for (let slot = hour + 1; slot < hour + rowSpan; slot += 1) occupied[day.d][slot] = true;
-      return <td key={day.d} rowSpan={rowSpan}>{starts.map((group) => {
+      const items = [...starts.map((group) => ({ at: groupStart(group), group, slot: undefined })), ...extraStarts.map((slot) => ({ at: slotStart(slot), group: undefined, slot }))].sort((a, b) => a.at - b.at);
+      const renderGroup = (group: AcademyGroup) => {
         const name = group.p ? privateStudentLabel(group, data) : [roundName(data.r.find((round) => round.id === group.r)), group.lv, teacherDisplayName(data, group.tc)].filter(Boolean).join(" · ");
         const complete = [name, group.d, groupTime(group)].filter(Boolean).join(" · ");
         return <button type="button" className="schedule-block" key={group.id} title={complete} aria-label={complete} style={{ background: colourForGroup(group) }} onClick={() => onOpenGroup(group)}><strong>{name}</strong><br /><small>{group.d} · {groupTime(group)}</small></button>;
-      })}{extraStarts.map((slot) => <div className="schedule-block schedule-block--extra" key={slot.id}><strong>{slot.label || "ميعاد خاص"}</strong><br /><small dir="ltr">{formatTime(slot.from)} – {formatTime(slot.to)}</small>{onRemoveExtra && <button type="button" className="schedule-block__remove" aria-label="حذف الميعاد" onClick={() => onRemoveExtra(slot.id)}><X size={13} /></button>}</div>)}</td>;
+      };
+      const renderExtra = (slot: (typeof extras)[number]) => <div className="schedule-block schedule-block--extra" key={slot.id}><strong>{slot.label || "ميعاد خاص"}</strong><br /><small dir="ltr">{formatTime(slot.from)} – {formatTime(slot.to)}</small>{onRemoveExtra && <button type="button" className="schedule-block__remove" aria-label="حذف الميعاد" onClick={() => onRemoveExtra(slot.id)}><X size={13} /></button>}</div>;
+      return <td key={day.d} rowSpan={rowSpan}>{items.map((item) => item.group ? renderGroup(item.group) : renderExtra(item.slot!))}</td>;
     })}
   </tr>)}</tbody></table></div>;
 }
