@@ -48,7 +48,7 @@ try {
   }
 
   const require = createRequire(import.meta.url);
-  const { toIsoDate, privateGroupCanAccept, canAddStudentToGroup, copyStudentForGroup, attendanceKey, attendanceFor, activeAttendanceRecords, activeGroups, archiveTeacher, canAssignTeacher, currentStudentCounts, deleteTeacher, ensureStudentCodes, expenseForMonth, formerStudents, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, LEVELS, LEVEL_COUNTS, matchesStudentCode, normalizeStudentCode, nonArchivedGroups, removeStudentAttendance, restoreTeacher, saveTeacherWeeklyHours, studentKind, studentKindLabel, studentSourceLabel, studentsInNonArchivedGroups, studentsInRound, teacherNames, totalCurrentStudents, uniquePhoneNumbers } = require(join(tempRoot, "domain/utils.js"));
+  const { toIsoDate, privateGroupCanAccept, canAddStudentToGroup, copyStudentForGroup, attendanceKey, attendanceFor, activeAttendanceRecords, activeGroups, archiveTeacher, canAssignTeacher, currentStudentCounts, deleteTeacher, ensureStudentCodes, expenseForMonth, formerStudents, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, LEVELS, LEVEL_COUNTS, matchesStudentCode, normalizeStudentCode, nonArchivedGroups, runningGroups, removeStudentAttendance, restoreTeacher, saveTeacherWeeklyHours, studentKind, studentKindLabel, studentSourceLabel, studentsInNonArchivedGroups, studentsInRound, teacherNames, totalCurrentStudents, uniquePhoneNumbers } = require(join(tempRoot, "domain/utils.js"));
   const { retentionByMonth } = require(join(tempRoot, "domain/retention.js"));
   const { planDuplicateCleanup, applyDuplicateCleanup, undoDuplicateCleanup, cleanupBatches } = require(join(tempRoot, "domain/duplicate-cleanup.js"));
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
@@ -658,6 +658,13 @@ try {
   assert.ok(phoneMatches("01121592661", "+20 112"), "country code in the query");
   assert.ok(!phoneMatches("01121592661", "99"), "too short query never matches");
   assert.ok(!phoneMatches("01121592661", "0100"), "different number does not match");
+  {
+    const stopData = { r: [{ id: "r1", on: true }], g: [{ id: "g-on", r: "r1", tc: "Ali", d: "1,3", t: "18:00", s: "2026-01-01" }, { id: "g-off", r: "r1", tc: "Ali", d: "2,4", t: "18:00", s: "2026-01-01", on: false }, { id: "p-off", p: 1, r: "pv", tc: "Ali", d: "5", t: "20:00", on: false }], m: [], l: [], attendance: [], teacherHours: [] };
+    assert.deepEqual(runningGroups(stopData).map((g) => g.id), ["g-on"], "a stopped group or Private is left out of running groups");
+    assert.deepEqual(activeGroups(stopData).map((g) => g.id), ["g-on"], "a stopped group is left out of active groups");
+    const busyDays = teacherWeek(stopData, "Ali", "2026-01-01").filter((d) => d.busy.length).map((d) => d.day);
+    assert.ok(!busyDays.includes(2) && !busyDays.includes(5), "a stopped group does not take the teacher's time");
+  }
   console.log("All domain tests passed: schedules, two-week student reminders, weekly lead reminders, no-renewal cohort continuity, former-customer copies, archive boundaries, capacity, finance roles, and attendance snapshot merge/conflict handling.");
 } finally {
   rmSync(tempRoot, { recursive: true, force: true });
