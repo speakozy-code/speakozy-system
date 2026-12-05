@@ -103,6 +103,12 @@ export function nonArchivedGroups(data: AcademyData): AcademyGroup[] {
   return live(data.g).filter((group) => !group.x && !archivedRounds.has(group.r));
 }
 
+/** Groups/Private that were not stopped («إيقاف الجروب»). A stopped one disappears from teacher hours, schedules,
+ *  notifications and lists; it stays only in its own «موقوفة» section so it can be turned on again. */
+export function runningGroups(data: AcademyData): AcademyGroup[] {
+  return nonArchivedGroups(data).filter((group) => group.on !== false);
+}
+
 export function activeGroups(data: AcademyData): AcademyGroup[] {
   return nonArchivedGroups(data).filter((group) => group.on !== false && (group.p || isRoundActive(data, group.r)));
 }

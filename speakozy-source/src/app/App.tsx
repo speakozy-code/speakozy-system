@@ -7,7 +7,7 @@ import {
 import { useAcademy } from "./useAcademy";
 import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, Lead, Profile, RenewalReminderMilestone, Role, Session, Student, StudentDestinationTab, StudentKind, TeacherAccount, WorkScript, WorkScriptKind } from "../domain/types";
 import { canAccessFinance, canAccessMarketingAnalytics, isMarketingRole } from "../domain/permissions";
-import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
+import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
 import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightActiveSessions, feedbackSessionsDue, generateSessions, monthTeacherHours, plannedGroupEndDate, rescheduleGroupPreservingAttendance, rescheduleSession, restoreSession, scheduledSessionsOnDate, sessionsOf, teacherScheduleConflicts, teacherSessionsForMonth, weeklyScheduledHours } from "../domain/schedule";
 import { addTeacherExtraSlot, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
@@ -155,7 +155,7 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
   const groupVisibleToRole = (group: AcademyGroup) =>
     !isTeacherNameArchived(data, group.tc) && (role !== "teacher" || normalise(group.tc) === teacherKey);
   const active = activeGroups(data).filter(groupVisibleToRole);
-  const groupMap = new Map(nonArchivedGroups(data).filter(groupVisibleToRole).map((group) => [group.id, group]));
+  const groupMap = new Map(runningGroups(data).filter(groupVisibleToRole).map((group) => [group.id, group]));
   const notices: AppNotice[] = [];
   const renewalReminderProfiles = new Set<string>();
   active.forEach((group) => {
@@ -169,7 +169,7 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
     }
   });
   if (role !== "teacher") {
-    const visibleScheduledGroups = nonArchivedGroups(data).filter(groupVisibleToRole);
+    const visibleScheduledGroups = runningGroups(data).filter(groupVisibleToRole);
     visibleScheduledGroups.forEach((group) => {
       const sessions = sessionsOf(ensureEightActiveSessions(group))
         .filter((session) => !session.c)
@@ -950,7 +950,7 @@ function GroupsView({ data, profile, teacherAccounts, isPrivate, selectedGroup, 
   useEffect(() => { if (!selectedGroup) return; const selected = data.g.find((group) => group.id === selectedGroup); if (selected && !selected.p) { setRoundMonth(selected.s?.slice(0, 7) || monthKey()); setRoundFilter(selected.r); } }, [selectedGroup, data.g]);
   const activeRound = data.r.find((round) => round.id === data.cur && !round.x) ?? live(data.r).find((round) => !round.pl);
   const rounds = live(data.r).filter((round) => !round.pl);
-  const monthRoundIds = [...new Set(nonArchivedGroups(data).filter((group) => !group.p && teacherSessionsForMonth([group], roundMonth).some(({ session }) => !session.c)).map((group) => group.r))].filter((id) => rounds.some((round) => round.id === id));
+  const monthRoundIds = [...new Set(runningGroups(data).filter((group) => !group.p && teacherSessionsForMonth([group], roundMonth).some(({ session }) => !session.c)).map((group) => group.r))].filter((id) => rounds.some((round) => round.id === id));
   const selectedRoundFilter = monthRoundIds.includes(roundFilter) ? roundFilter : "";
   const monthRoundName = (id: string) => roundName(data.r.find((round) => round.id === id));
   const groups = nonArchivedGroups(data).filter((group) => {
@@ -971,12 +971,19 @@ function GroupsView({ data, profile, teacherAccounts, isPrivate, selectedGroup, 
     ? Number(!isGroupOperationalToday(a)) - Number(!isGroupOperationalToday(b)) || groupLabel(a).localeCompare(groupLabel(b), "ar")
     : levelRank(a.lv) - levelRank(b.lv) || String(a.s ?? "").localeCompare(String(b.s ?? "")) || groupLabel(a).localeCompare(groupLabel(b), "ar"));
   const canEdit = profile.role !== "teacher";
+  const runningList = groups.filter((group) => group.on !== false);
+  const stoppedList = groups.filter((group) => group.on === false);
+  const renderGroup = (group: AcademyGroup, index: number) => group.p ? <PrivateStudentEntry key={group.id} group={group} data={data} profile={profile} teacherAccounts={teacherAccounts} toneOffset={index} commit={commit} /> : <GroupAccordion key={group.id} group={group} data={data} profile={profile} teacherAccounts={teacherAccounts} open={selectedGroup === group.id} onOpen={(open) => onSelected(open ? group.id : "")} onOpenAttendance={onOpenAttendance} commit={commit} />;
   const privateAddAction = isPrivate ? <button className="btn btn--icon private-add-icon" title="إضافة Private" aria-label="إضافة Private" onClick={() => setAddMode(true)}><Plus size={19} /></button> : <button className="btn" onClick={() => setAddMode((open) => !open)}><Plus size={16} />إضافة جروب</button>;
   return <><PageHead title={isPrivate ? "البرايفت" : profile.role === "teacher" ? "جروباتي" : "المجموعات والراوندات"} description={profile.role === "teacher" ? "جروباتك والطلاب الخاصون المسندون إليك، مع بيانات كل طالب مباشرة." : isPrivate ? "كل Private جروب لطالب واحد؛ الاسم والمستوى والهاتف وبيانات الموعد ظاهرة مباشرة، والجلسات والحضور في التبويب المخصص." : "جروبات الراوند المحدد، الطلاب، المواعيد والمدفوعات."} actions={canEdit ? privateAddAction : undefined} />
     {!isPrivate && canEdit && <RoundControl data={data} commit={commit} />}
     {!isPrivate && canEdit && <section className="section"><div className="toolbar month-round-simple-filter"><label className="field"><span>الشهر</span><input type="month" value={roundMonth} onChange={(event) => { setRoundMonth(event.target.value); setRoundFilter(""); }} /></label><label className="field"><span>الراوند</span><select className="search-input" value={selectedRoundFilter} onChange={(event) => setRoundFilter(event.target.value)}><option value="">كل راوندات الشهر</option>{monthRoundIds.map((id) => { const round = rounds.find((item) => item.id === id); return <option key={id} value={id}>{monthRoundName(id)}{round?.on === false ? " · موقوف" : ""}</option>; })}</select></label></div>{!monthRoundIds.length && <p className="quality-more">لا توجد راوندات لها جلسات مجدولة في هذا الشهر.</p>}</section>}
     {addMode && (isPrivate ? <Overlay className="private-form-overlay" onClose={() => setAddMode(false)}><div className="private-form-dialog"><GroupForm data={data} profile={profile} teacherAccounts={teacherAccounts} isPrivate onCancel={() => setAddMode(false)} commit={commit} /></div></Overlay> : <GroupForm data={data} profile={profile} teacherAccounts={teacherAccounts} isPrivate={false} onCancel={() => setAddMode(false)} onCreated={(id) => onSelected(id)} commit={commit} />)}
-    {!groups.length ? <section className="section"><div className="empty">لا توجد {isPrivate ? "طلاب Private" : "جروبات"} مطابقة حاليًا.</div></section> : groups.map((group, index) => group.p ? <PrivateStudentEntry key={group.id} group={group} data={data} profile={profile} teacherAccounts={teacherAccounts} toneOffset={index} commit={commit} /> : <GroupAccordion key={group.id} group={group} data={data} profile={profile} teacherAccounts={teacherAccounts} open={selectedGroup === group.id} onOpen={(open) => onSelected(open ? group.id : "")} onOpenAttendance={onOpenAttendance} commit={commit} />)}
+    {!runningList.length ? <section className="section"><div className="empty">لا توجد {isPrivate ? "طلاب Private" : "جروبات"} مطابقة حاليًا.</div></section> : runningList.map(renderGroup)}
+    {canEdit && stoppedList.length > 0 && <details className="section stopped-groups" open={stoppedList.some((group) => group.id === selectedGroup)}>
+      <summary><strong>{isPrivate ? "Private موقوف" : "جروبات موقوفة"} ({stoppedList.length})</strong><span>مش ظاهرة في ساعات المدرس ولا جدوله ولا الحضور ولا الإشعارات. دوس «تفعيل» عشان ترجع.</span></summary>
+      {stoppedList.map(renderGroup)}
+    </details>}
     {isPrivate && canEdit && <ArchivedPrivateRecords data={data} commit={commit} />}
     {!isPrivate && canEdit && activeRound && <div className="notice">الراوند الحالي: {roundName(activeRound)}. يمكنك اختيار «كل الراوندات النشطة» لعرض غيره.</div>}
   </>;
@@ -1134,7 +1141,7 @@ function GroupOnOffButton({ group, commit }: { group: AcademyGroup; commit: Comm
   const stopped = group.on === false;
   const label = group.p ? "الـPrivate" : "الجروب";
   return <button className={`btn btn--small ${stopped ? "" : "btn--ghost"}`} onClick={() => {
-    if (!stopped && !window.confirm(`إيقاف ${label} «${group.lv || ""}»؟ هيختفي من الحضور وجدول المدرس ومن الطلاب الشغالين، وبياناته محفوظة وتقدر تفعّله تاني.`)) return;
+    if (!stopped && !window.confirm(`إيقاف ${label} «${group.lv || ""}»؟ هيختفي من الحضور وساعات المدرس وجدوله والإشعارات ومن الطلاب الشغالين، وبياناته محفوظة وتقدر تفعّله تاني.`)) return;
     commit((draft) => { const target = draft.g.find((item) => item.id === group.id); if (target) { if (stopped) delete target.on; else target.on = false; } }, stopped ? `تم تفعيل ${label}.` : `تم إيقاف ${label}.`);
   }}>{stopped ? `تفعيل ${label}` : `إيقاف ${label}`}</button>;
 }
@@ -1554,7 +1561,7 @@ function StudentCopyControls({ student, data, commit, onFeedback }: { student: S
   const [groupId, setGroupId] = useState("");
   const rounds = open ? live(data.r).filter((round) => isRoundActive(data, round.id)).sort((a, b) => roundName(a).localeCompare(roundName(b), "ar")) : [];
   const matchesStudent = (candidate: Student, targetId: string) => !candidate.x && isEnrolledStudent(candidate) && candidate.g === targetId && normalise(candidate.n) === normalise(student.n) && normalise(candidate.ph) === normalise(student.ph);
-  const groups = open && roundId ? nonArchivedGroups(data).filter((group) => {
+  const groups = open && roundId ? runningGroups(data).filter((group) => {
     if (group.r !== roundId || group.p || group.id === student.g || isTeacherNameArchived(data, group.tc) || data.m.some((candidate) => matchesStudent(candidate, group.id))) return false;
     if (!isGroupOperationalToday(group)) return false;
     const count = data.m.filter((candidate) => candidate.g === group.id && !candidate.x && isEnrolledStudent(candidate)).length;
@@ -1568,7 +1575,7 @@ function StudentCopyControls({ student, data, commit, onFeedback }: { student: S
     let blocked = false;
     commit((current) => {
       const source = current.m.find((item) => item.id === student.id && !item.x);
-      const target = nonArchivedGroups(current).find((group) => group.id === groupId && group.r === roundId && !group.p && group.id !== student.g && isRoundActive(current, group.r) && !isTeacherNameArchived(current, group.tc));
+      const target = runningGroups(current).find((group) => group.id === groupId && group.r === roundId && !group.p && group.id !== student.g && isRoundActive(current, group.r) && !isTeacherNameArchived(current, group.tc));
       const targetCount = current.m.filter((candidate) => candidate.g === target?.id && !candidate.x && isEnrolledStudent(candidate)).length;
       if (!source || !target || current.m.some((candidate) => matchesStudent(candidate, target.id)) || !canAddStudentToGroup(target, targetCount)) { blocked = true; return; }
       current.m.push(copyStudentForGroup(source, target, id));
@@ -2384,7 +2391,7 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
     }, 60_000);
     return () => window.clearInterval(timer);
   }, []);
-  const allTeacherGroups = isTeacherNameArchived(data, teacher) ? [] : nonArchivedGroups(data).filter((group) => normalise(group.tc) === normalise(teacher));
+  const allTeacherGroups = isTeacherNameArchived(data, teacher) ? [] : runningGroups(data).filter((group) => normalise(group.tc) === normalise(teacher));
   const monthSessionGroupIds = new Set(teacherMonthSessions(allTeacherGroups, month).map(({ group }) => group.id));
   const monthGroups = allTeacherGroups.filter((group) => monthSessionGroupIds.has(group.id));
   const monthRoundIds = [...new Set(monthGroups.filter((group) => !group.p).map((group) => group.r))];
