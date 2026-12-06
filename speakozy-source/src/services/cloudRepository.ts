@@ -16,6 +16,7 @@ interface TeacherDocument { d?: string; gids?: string[]; updatedAt?: number }
 interface AttendanceDocument { date?: string; gid?: string; mid?: string; status?: string; teacher?: string; teacherUid?: string; updatedAt?: number }
 interface BackupDocument { d?: string; day?: string; createdAt?: number; by?: string; count?: number }
 export interface PendingAccount { uid: string; email: string; name: string; requestedAt: number }
+export interface AccountRow { uid: string; email: string; name: string; role: string; teacherName: string; isMe: boolean }
 export interface CloudBackup { id: string; kind: "main" | "finance"; data: string; day: string; createdAt: number; by: string }
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -260,6 +261,33 @@ export class CloudRepository {
     if (decision.role === "teacher" && !teacherName) throw new Error("اكتب اسم المدرس زي ما هو مكتوب في الجروبات.");
     await setDoc(doc(firestore, "users", account.uid), decision.role === "teacher" ? { role: "teacher", teacherName, email: account.email, name: account.name } : { role: decision.role, email: account.email, name: account.name });
     if (decision.role === "teacher") await setDoc(doc(firestore, "teachers", account.uid), { d: JSON.stringify(EMPTY_DATA), gids: [], updatedAt: Date.now() });
+  }
+
+  /** Owner-only: every account that can sign in (or was stopped), except requests still waiting. */
+  async listAccounts(): Promise<AccountRow[]> {
+    if (this.profile.role !== "owner") return [];
+    const snapshot = await getDocs(collection(firestore, "users"));
+    return snapshot.docs.map((item) => {
+      const value = item.data() as UserDocument & { name?: string };
+      return { uid: item.id, email: value.email ?? "", name: value.name ?? "", role: value.role ?? "", teacherName: value.teacherName ?? "", isMe: item.id === this.user.uid };
+    }).filter((row) => row.role !== "pending");
+  }
+
+  /** Owner-only: change an account's role, or stop it ("disabled"). A stopped teacher loses his groups copy too. */
+  async setAccountRole(account: AccountRow, role: "admin" | "teacher" | "marketer" | "disabled", teacherNameInput?: string): Promise<void> {
+    if (this.profile.role !== "owner") throw new Error("تعديل الحسابات متاح للمالك فقط.");
+    if (account.uid === this.user.uid) throw new Error("مينفعش تغيّر دور حسابك أنت.");
+    const teacherName = (teacherNameInput ?? account.teacherName ?? "").trim();
+    if (role === "teacher" && !teacherName) throw new Error("اكتب اسم المدرس زي ما هو مكتوب في الجروبات.");
+    const base = { email: account.email, name: account.name };
+    if (role === "disabled") {
+      await setDoc(doc(firestore, "users", account.uid), { ...base, role: "disabled", teacherName: account.teacherName, disabledAt: Date.now() });
+      if (account.role === "teacher") await setDoc(doc(firestore, "teachers", account.uid), { d: JSON.stringify(EMPTY_DATA), gids: [], updatedAt: Date.now() });
+      return;
+    }
+    await setDoc(doc(firestore, "users", account.uid), role === "teacher" ? { ...base, role, teacherName } : { ...base, role });
+    if (role === "teacher") await setDoc(doc(firestore, "teachers", account.uid), { d: JSON.stringify(EMPTY_DATA), gids: [], updatedAt: Date.now() });
+    else if (account.role === "teacher") await setDoc(doc(firestore, "teachers", account.uid), { d: JSON.stringify(EMPTY_DATA), gids: [], updatedAt: Date.now() });
   }
 
   getTeacherDirectory(): TeacherAccount[] { return [...this.teacherDirectory]; }

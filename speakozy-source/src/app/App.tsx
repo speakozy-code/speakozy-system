@@ -17,7 +17,7 @@ import { retentionByMonth } from "../domain/retention";
 import { dataQualityIssues } from "../domain/data-quality";
 import { applyDuplicateCleanup, cleanupBatches, planDuplicateCleanup, REASON_LABELS, undoDuplicateCleanup } from "../domain/duplicate-cleanup";
 import { AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS, AUTOMATIC_STUDENT_FOLLOWUP_INTERVAL_MS, isAutomaticFollowupDue } from "../domain/followup";
-import type { CloudBackup, PendingAccount } from "../services/cloudRepository";
+import type { AccountRow, CloudBackup, PendingAccount } from "../services/cloudRepository";
 
 type Tab = "home" | "report" | "groups" | "private" | "next" | "leads" | "attendance" | "teachers" | "finance" | "retention" | "security" | "marketing" | "scripts";
 
@@ -529,7 +529,7 @@ function AppShell() {
       {tab === "teachers" && <TeachersView data={data} profile={profile} commit={academy.commit} teacherAccounts={academy.teacherAccounts} onDeleteTeacher={academy.deleteTeacherFromSystem} onOpenGroup={openTeacherGroup} />}
       {tab === "finance" && profile.role === "owner" && <FinanceView data={data} commit={academy.commit} onOpenGroup={openTeacherGroup} />}
       {tab === "retention" && profile.role !== "teacher" && <RetentionView data={data} />}
-      {tab === "security" && profile.role !== "teacher" && <SecurityView createAccount={academy.createAccount} listPending={academy.listPendingAccounts} decidePending={academy.decidePendingAccount} data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} focusArchiveKey={archiveFocusKey} />}
+      {tab === "security" && profile.role !== "teacher" && <SecurityView createAccount={academy.createAccount} listPending={academy.listPendingAccounts} decidePending={academy.decidePendingAccount} listAccounts={academy.listAccounts} setAccountRole={academy.setAccountRole} data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} focusArchiveKey={archiveFocusKey} />}
       {tab === "scripts" && (profile.role === "owner" || profile.role === "admin") && <ScriptsView data={data} commit={academy.commit} />}
       {tab === "marketing" && canAccessMarketingAnalytics(profile.role) && <MarketingView data={data} profile={profile} commit={academy.commit} refreshProjection={academy.refreshMarketingProjection} />}
     </main>
@@ -2785,6 +2785,46 @@ function mergeBackup(draft: AcademyData, value: Partial<AcademyData>) {
   if (!draft.cur && value.cur) draft.cur = value.cur;
 }
 
+type AccountRole = "admin" | "teacher" | "marketer" | "disabled";
+const ACCOUNT_ROLE_LABEL: Record<string, string> = { owner: "المالك", admin: "أدمن", teacher: "مدرس", marketer: "تسويق", marketing: "تسويق", disabled: "موقوف" };
+/** Owner-only: every existing account, its role, and changing or stopping it. */
+function AccountsPanel({ listAccounts, setAccountRole }: { listAccounts: () => Promise<AccountRow[]>; setAccountRole: (account: AccountRow, role: AccountRole, teacherName?: string) => Promise<void> }) {
+  const [rows, setRows] = useState<AccountRow[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [editing, setEditing] = useState<Record<string, { role: AccountRole; teacherName: string }>>({});
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(() => { void listAccounts().then((list) => { setRows(list); setLoaded(true); }).catch(() => { setError("تعذر تحميل الحسابات."); setLoaded(true); }); }, [listAccounts]);
+  useEffect(load, [load]);
+  const order = ["admin", "teacher", "marketer", "marketing", "disabled"];
+  const sorted = [...rows].sort((a, b) => Number(b.isMe) - Number(a.isMe) || order.indexOf(a.role) - order.indexOf(b.role) || (a.name || a.email).localeCompare(b.name || b.email, "ar"));
+  const save = async (account: AccountRow, role: AccountRole, teacherName?: string) => {
+    if (role === "disabled" && !window.confirm(`إيقاف حساب ${account.name || account.email}؟ مش هيقدر يدخل السيستم لحد ما تفعّله تاني.`)) return;
+    setError(""); setBusy(account.uid);
+    try { await setAccountRole(account, role, teacherName); setEditing((current) => { const next = { ...current }; delete next[account.uid]; return next; }); load(); }
+    catch (saveError) { setError((saveError as Error).message || "تعذر حفظ التعديل."); }
+    finally { setBusy(""); }
+  };
+  const active = sorted.filter((row) => row.role !== "disabled");
+  return <section className="section"><div className="section-head"><div><h2>الحسابات ({active.length})</h2><p>كل اللي يقدر يدخل السيستم ودوره. تقدر تغيّر الدور أو توقف الحساب.</p></div><button className="btn btn--ghost btn--small" onClick={load}>تحديث</button></div>
+    {error && <div className="form-error" role="alert">{error}</div>}
+    {!loaded ? <div className="empty">جارٍ التحميل…</div> : !sorted.length ? <div className="empty">مفيش حسابات ظاهرة (المعاينة مش بتقرا الحسابات الحقيقية).</div> : <div className="accounts-table-wrap"><table className="accounts-table"><thead><tr><th>الحساب</th><th>الدور</th><th>اسم المدرس</th><th></th></tr></thead><tbody>
+      {sorted.map((account) => {
+        const edit = editing[account.uid];
+        const stopped = account.role === "disabled";
+        return <tr key={account.uid} className={stopped ? "is-stopped" : ""}>
+          <td><strong>{account.name || account.email.split("@")[0] || "بدون اسم"}</strong>{account.isMe && <span className="tag">أنت</span>}<br /><bdi dir="ltr" className="muted-text">{account.email || account.uid}</bdi></td>
+          <td>{edit ? <select aria-label="الدور" value={edit.role} onChange={(event) => setEditing({ ...editing, [account.uid]: { ...edit, role: event.target.value as AccountRole } })}><option value="admin">أدمن</option><option value="teacher">مدرس</option><option value="marketer">تسويق</option></select>
+            : <span className={`tag ${stopped ? "tag--danger" : account.role === "admin" ? "" : "tag--muted"}`}>{account.isMe ? "المالك" : ACCOUNT_ROLE_LABEL[account.role] ?? account.role}</span>}</td>
+          <td>{edit && edit.role === "teacher" ? <input aria-label="اسم المدرس" placeholder="زي ما هو في الجروبات" value={edit.teacherName} onChange={(event) => setEditing({ ...editing, [account.uid]: { ...edit, teacherName: event.target.value } })} /> : account.teacherName || "—"}</td>
+          <td className="accounts-table__actions">{account.isMe ? null : edit
+            ? <><button className="btn btn--small" disabled={busy === account.uid} onClick={() => void save(account, edit.role, edit.teacherName)}>حفظ</button><button className="btn btn--ghost btn--small" onClick={() => setEditing((current) => { const next = { ...current }; delete next[account.uid]; return next; })}>إلغاء</button></>
+            : <><button className="btn btn--ghost btn--small" onClick={() => setEditing({ ...editing, [account.uid]: { role: (["admin", "teacher", "marketer"].includes(account.role) ? account.role : account.role === "marketing" ? "marketer" : "admin") as AccountRole, teacherName: account.teacherName } })}>{stopped ? "تفعيل" : "تغيير الدور"}</button>{!stopped && <button className="btn btn--ghost btn--small btn--danger-text" disabled={busy === account.uid} onClick={() => void save(account, "disabled")}>إيقاف</button>}</>}</td>
+        </tr>;
+      })}
+    </tbody></table></div>}
+  </section>;
+}
 function PendingAccountsPanel({ listPending, decidePending }: { listPending: () => Promise<PendingAccount[]>; decidePending: (account: PendingAccount, decision: { role: "admin" | "teacher" | "marketer"; teacherName?: string } | null) => Promise<void> }) {
   const [rows, setRows] = useState<PendingAccount[]>([]);
   const [roles, setRoles] = useState<Record<string, "admin" | "teacher" | "marketer">>({});
@@ -2838,7 +2878,7 @@ function CreateAccountPanel({ createAccount }: { createAccount: (input: { email:
       <button className="btn" type="submit" disabled={busy}>{busy ? "جارٍ الإنشاء…" : "إنشاء الحساب"}</button>
     </form></section>;
 }
-function SecurityView({ createAccount, listPending, decidePending, data, profile, commit, backups, backupsLoading, loadBackups, refreshBackups, focusArchiveKey }: { listPending: () => Promise<PendingAccount[]>; decidePending: (account: PendingAccount, decision: { role: "admin" | "teacher" | "marketer"; teacherName?: string } | null) => Promise<void>; createAccount: (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => Promise<void>; data: AcademyData; profile: Profile; commit: Commit; backups: CloudBackup[]; backupsLoading: boolean; loadBackups: () => Promise<CloudBackup[]>; refreshBackups: () => Promise<CloudBackup[]>; focusArchiveKey?: string }) {
+function SecurityView({ createAccount, listPending, decidePending, listAccounts, setAccountRole, data, profile, commit, backups, backupsLoading, loadBackups, refreshBackups, focusArchiveKey }: { listPending: () => Promise<PendingAccount[]>; decidePending: (account: PendingAccount, decision: { role: "admin" | "teacher" | "marketer"; teacherName?: string } | null) => Promise<void>; listAccounts: () => Promise<AccountRow[]>; setAccountRole: (account: AccountRow, role: AccountRole, teacherName?: string) => Promise<void>; createAccount: (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => Promise<void>; data: AcademyData; profile: Profile; commit: Commit; backups: CloudBackup[]; backupsLoading: boolean; loadBackups: () => Promise<CloudBackup[]>; refreshBackups: () => Promise<CloudBackup[]>; focusArchiveKey?: string }) {
   const [importing, setImporting] = useState(false);
   const [archiveQuery, setArchiveQuery] = useState("");
   const [focusedArchiveKey, setFocusedArchiveKey] = useState(focusArchiveKey ?? "");
@@ -2939,9 +2979,10 @@ function SecurityView({ createAccount, listPending, decidePending, data, profile
       }
     } catch { window.alert("تعذر قراءة النسخة المختارة."); }
   };
+  const backupCard = (backup: CloudBackup) => <div className="entity-card" key={`${backup.kind}:${backup.id}`}><div className="entity-card__top"><div><h3>{backup.kind === "finance" ? "نسخة مالية" : "نسخة بيانات النظام"}</h3><p>{backup.day ? formatDate(backup.day) : "تاريخ غير متاح"} · {backup.by || ""}</p></div><button className="btn btn--ghost btn--small" onClick={() => restoreCloudBackup(backup)}>استعادة إضافية</button></div></div>;
   const ageDays = latestBackup ? Math.floor((Date.now() - latestBackup) / 86400000) : null;
   return <><PageHead title="الأمان والنسخ" description="نسخ محلية وسحابية قابلة للاستعادة، وأرشيف يحتفظ بالسجلات بدل حذفها." />
-    {profile.role === "owner" && <><PendingAccountsPanel listPending={listPending} decidePending={decidePending} /><CreateAccountPanel createAccount={createAccount} /></>}
+    {profile.role === "owner" && <><PendingAccountsPanel listPending={listPending} decidePending={decidePending} /><AccountsPanel listAccounts={listAccounts} setAccountRole={setAccountRole} /><CreateAccountPanel createAccount={createAccount} /></>}
     {backupIsOld && <div className="notice notice--warning">تنبيه: لا توجد نسخة احتياطية حديثة خلال آخر 8 أيام. نزّل نسخة محلية الآن.</div>}
     <section className="section"><div className="section-head"><div><h2>حالة النسخ</h2><p>{latestBackup ? `آخر نسخة قبل ${ageDays} يوم · ${formatDate(toIsoDate(new Date(latestBackup)))}` : "لم تُسجّل نسخة احتياطية بعد."}</p></div><button className="btn btn--ghost" onClick={() => void refreshBackups()} disabled={backupsLoading}>{backupsLoading ? "جارٍ التحديث…" : "تحديث النسخ السحابية"}</button></div>
       <div className="card-list"><div className="entity-card"><div className="entity-card__top"><div><h3>نسخة Excel كاملة</h3><p>الراوندات والجروبات والـPrivate والطلاب والليدز والحضور{canAccessFinance(profile.role) ? " والحركات المالية" : ""} وساعات المدرسين.</p></div><FileDown color="#0ea474" /></div><div className="entity-card__actions"><button className="btn" onClick={() => void exportExcel()}>تحميل Excel</button><button className="btn btn--ghost" onClick={downloadJson}>تنزيل JSON</button><button className="btn btn--ghost" onClick={() => { const snapshot = { ...data, finance: canAccessFinance(profile.role) ? data.finance : [] }; void safeCopy(JSON.stringify(snapshot)).then(() => window.alert("تم نسخ JSON.")); }}><Copy size={14} />نسخ JSON</button></div></div>
@@ -2949,7 +2990,7 @@ function SecurityView({ createAccount, listPending, decidePending, data, profile
         <div className="entity-card"><div className="entity-card__top"><div><h3>استعادة إضافية من JSON</h3><p>تضيف السجلات غير الموجودة فقط ولا تستبدل سجلات النظام الحالية.</p></div><ArchiveRestore color="#0ea474" /></div><div className="entity-card__actions"><label className="btn btn--ghost" htmlFor="backup-file">{importing ? "جارٍ الاستيراد…" : "اختيار ملف JSON"}</label><input className="sr-only" id="backup-file" type="file" accept="application/json" onChange={(event) => { void importFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></div></div>
       </div>
     </section>
-    <section className="section"><div className="section-head"><div><h2>النسخ السحابية اليومية</h2><p>تُنشأ نسخة Firestore يومية بعد تسجيل الدخول، مع فصل نسخة المالية الخاصة بالمالك.</p></div></div><div className="card-list">{backups.length ? backups.map((backup) => <div className="entity-card" key={`${backup.kind}:${backup.id}`}><div className="entity-card__top"><div><h3>{backup.kind === "finance" ? "نسخة مالية" : "نسخة بيانات النظام"}</h3><p>{backup.day ? formatDate(backup.day) : "تاريخ غير متاح"} · {backup.by || ""}</p></div><button className="btn btn--ghost btn--small" onClick={() => restoreCloudBackup(backup)}>استعادة إضافية</button></div></div>) : <div className="empty">{import.meta.env.DEV ? "المعاينة لا تقرأ النسخ السحابية أو بيانات Firebase." : "لا توجد نسخ سحابية ظاهرة لهذا الحساب."}</div>}</div></section>
+    <section className="section"><div className="section-head"><div><h2>النسخ السحابية اليومية</h2><p>السيستم بياخد لوحده صورة من كل البيانات مرة واحدة كل يوم (ونسخة منفصلة للمالية). لازمتها: لو حاجة اتمسحت أو باظت بالغلط، ترجّعها من نسخة يوم قبلها. «استعادة إضافية» بترجّع اللي ناقص بس ومش بتمسح حاجة موجودة. آخر نسخ ظاهرة فوق والأقدم متجمّعة تحت.</p></div></div><div className="card-list">{backups.length ? <>{backups.slice(0, 4).map(backupCard)}{backups.length > 4 && <details className="older-backups"><summary>نسخ أقدم ({backups.length - 4})</summary><div className="card-list">{backups.slice(4).map(backupCard)}</div></details>}</> : <div className="empty">{import.meta.env.DEV ? "المعاينة لا تقرأ النسخ السحابية أو بيانات Firebase." : "لا توجد نسخ سحابية ظاهرة لهذا الحساب."}</div>}</div></section>
     <section className="section"><div className="section-head"><div><h2>الأرشيف</h2><p>السجلات محفوظة هنا للاستعادة أو الحذف النهائي المؤكد.</p></div></div><div className="toolbar"><input className="search-input" placeholder="بحث في الأرشيف" value={archiveQuery} onChange={(event) => { setArchiveQuery(event.target.value); setFocusedArchiveKey(""); }} /></div><div className="card-list">{shownArchive.map((entry) => <div className={`entity-card ${focusedArchiveKey === entry.key ? "archive-focused" : ""}`} key={entry.key}><div className="entity-card__top"><div><span className="tag tag--muted">{entry.kind}</span><h3>{entry.label}</h3><p>{entry.archivedAt ? `أُرشف ${formatDate(toIsoDate(new Date(entry.archivedAt)))}` : "محفوظ في الأرشيف ويمكن استعادته."}</p></div><div className="toolbar"><button className="btn btn--ghost btn--small" onClick={() => restoreArchive(entry)}>استرجاع</button><button className="btn btn--ghost btn--small btn--danger" onClick={() => permanentlyDelete(entry)}>حذف نهائي</button></div></div></div>)}{!shownArchive.length && <div className="empty">لا توجد عناصر مطابقة في الأرشيف.</div>}</div></section>
   </>;
 }
