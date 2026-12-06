@@ -1,4 +1,5 @@
-import type { User } from "firebase/auth";
+import { createUserWithEmailAndPassword, getAuth, signOut, type User } from "firebase/auth";
+import { getApp, getApps, initializeApp } from "firebase/app";
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, where } from "firebase/firestore";
 import { EMPTY_DATA, type AcademyData, type AttendanceRecord, type Profile, type Role, type TeacherAccount } from "../domain/types";
 import { canAccessFinance, isMarketingRole } from "../domain/permissions";
@@ -6,6 +7,7 @@ import { activeGroups, attendanceKey, isEnrolledStudent, normalise, toIsoDate } 
 import { mergeAttendanceRecords, sameAttendanceRecord, type AttendanceDelta } from "../domain/attendance-deltas";
 import { attendanceDocumentId } from "./attendance-sync";
 import { firestore } from "./firebase";
+import { firebaseConfig } from "./firebase-config";
 
 interface HubDocument { d?: string; updatedAt?: number; by?: string; n?: number }
 interface UserDocument { role?: string; teacherName?: string; email?: string; disabledAt?: number }
@@ -218,6 +220,25 @@ export class CloudRepository {
       void this.ensureDailyBackups(data);
     }
     return { profile: this.profile, data };
+  }
+
+  /** Owner-only: create a Firebase login and its role document. Uses a second app instance so the owner stays signed in. */
+  async createAccount(input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }): Promise<string> {
+    if (this.profile.role !== "owner") throw new Error("إنشاء الحسابات متاح للمالك فقط.");
+    const email = input.email.trim();
+    const teacherName = (input.teacherName ?? "").trim();
+    if (input.role === "teacher" && !teacherName) throw new Error("اكتب اسم المدرس زي ما هو مكتوب في الجروبات.");
+    const secondary = getApps().find((app) => app.name === "account-creator") ?? initializeApp(firebaseConfig, "account-creator");
+    const secondaryAuth = getAuth(secondary);
+    let uid = "";
+    try {
+      uid = (await createUserWithEmailAndPassword(secondaryAuth, email, input.password)).user.uid;
+    } finally {
+      await signOut(secondaryAuth).catch(() => undefined);
+    }
+    await setDoc(doc(firestore, "users", uid), input.role === "teacher" ? { role: "teacher", teacherName, email } : { role: input.role, email });
+    if (input.role === "teacher") await setDoc(doc(firestore, "teachers", uid), { d: JSON.stringify(EMPTY_DATA), gids: [], updatedAt: Date.now() });
+    return uid;
   }
 
   getTeacherDirectory(): TeacherAccount[] { return [...this.teacherDirectory]; }

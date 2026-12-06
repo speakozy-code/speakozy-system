@@ -513,7 +513,7 @@ function AppShell() {
       {tab === "teachers" && <TeachersView data={data} profile={profile} commit={academy.commit} teacherAccounts={academy.teacherAccounts} onDeleteTeacher={academy.deleteTeacherFromSystem} onOpenGroup={openTeacherGroup} />}
       {tab === "finance" && profile.role === "owner" && <FinanceView data={data} commit={academy.commit} onOpenGroup={openTeacherGroup} />}
       {tab === "retention" && profile.role !== "teacher" && <RetentionView data={data} />}
-      {tab === "security" && profile.role !== "teacher" && <SecurityView data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} focusArchiveKey={archiveFocusKey} />}
+      {tab === "security" && profile.role !== "teacher" && <SecurityView createAccount={academy.createAccount} data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} focusArchiveKey={archiveFocusKey} />}
       {tab === "scripts" && (profile.role === "owner" || profile.role === "admin") && <ScriptsView data={data} commit={academy.commit} />}
       {tab === "marketing" && canAccessMarketingAnalytics(profile.role) && <MarketingView data={data} profile={profile} commit={academy.commit} refreshProjection={academy.refreshMarketingProjection} />}
     </main>
@@ -2769,7 +2769,37 @@ function mergeBackup(draft: AcademyData, value: Partial<AcademyData>) {
   if (!draft.cur && value.cur) draft.cur = value.cur;
 }
 
-function SecurityView({ data, profile, commit, backups, backupsLoading, loadBackups, refreshBackups, focusArchiveKey }: { data: AcademyData; profile: Profile; commit: Commit; backups: CloudBackup[]; backupsLoading: boolean; loadBackups: () => Promise<CloudBackup[]>; refreshBackups: () => Promise<CloudBackup[]>; focusArchiveKey?: string }) {
+function CreateAccountPanel({ createAccount }: { createAccount: (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<"admin" | "teacher" | "marketer">("admin");
+  const [teacherName, setTeacherName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setMessage(null);
+    try {
+      await createAccount({ email, password, role, teacherName });
+      setMessage({ text: `تم إنشاء الحساب ${email}. ابعت له الإيميل والباسورد ليسجّل الدخول.`, ok: true });
+      setEmail(""); setPassword(""); setTeacherName("");
+    } catch (error) {
+      const code = String((error as { code?: string })?.code ?? "");
+      const text = code.includes("email-already-in-use") ? "الإيميل ده مستخدم قبل كده." : code.includes("weak-password") ? "الباسورد ضعيف، لازم 6 حروف أو أرقام على الأقل." : code.includes("invalid-email") ? "صيغة الإيميل غلط." : (error as Error).message || "تعذر إنشاء الحساب.";
+      setMessage({ text, ok: false });
+    } finally { setBusy(false); }
+  };
+  return <section className="section"><div className="section-head"><div><h2>إنشاء حساب جديد</h2><p>للمالك فقط: اعمل حساب أدمن أو مدرس أو تسويق من هنا من غير ما تدخل Firebase.</p></div></div>
+    <form className="form-stack" onSubmit={submit}>
+      <label>الدور<select value={role} onChange={(event) => setRole(event.target.value as "admin" | "teacher" | "marketer")}><option value="admin">أدمن</option><option value="teacher">مدرس</option><option value="marketer">تسويق</option></select></label>
+      {role === "teacher" && <label>اسم المدرس (زي ما هو في الجروبات)<input value={teacherName} onChange={(event) => setTeacherName(event.target.value)} required /></label>}
+      <label>الإيميل<input type="email" dir="ltr" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
+      <label>الباسورد (6 على الأقل)<input type="text" dir="ltr" value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} required /></label>
+      {message && <div className={message.ok ? "notice" : "notice notice--danger"} role="status">{message.text}</div>}
+      <button className="btn" type="submit" disabled={busy}>{busy ? "جارٍ الإنشاء…" : "إنشاء الحساب"}</button>
+    </form></section>;
+}
+function SecurityView({ createAccount, data, profile, commit, backups, backupsLoading, loadBackups, refreshBackups, focusArchiveKey }: { createAccount: (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => Promise<void>; data: AcademyData; profile: Profile; commit: Commit; backups: CloudBackup[]; backupsLoading: boolean; loadBackups: () => Promise<CloudBackup[]>; refreshBackups: () => Promise<CloudBackup[]>; focusArchiveKey?: string }) {
   const [importing, setImporting] = useState(false);
   const [archiveQuery, setArchiveQuery] = useState("");
   const [focusedArchiveKey, setFocusedArchiveKey] = useState(focusArchiveKey ?? "");
@@ -2872,6 +2902,7 @@ function SecurityView({ data, profile, commit, backups, backupsLoading, loadBack
   };
   const ageDays = latestBackup ? Math.floor((Date.now() - latestBackup) / 86400000) : null;
   return <><PageHead title="الأمان والنسخ" description="نسخ محلية وسحابية قابلة للاستعادة، وأرشيف يحتفظ بالسجلات بدل حذفها." />
+    {profile.role === "owner" && <CreateAccountPanel createAccount={createAccount} />}
     {backupIsOld && <div className="notice notice--warning">تنبيه: لا توجد نسخة احتياطية حديثة خلال آخر 8 أيام. نزّل نسخة محلية الآن.</div>}
     <section className="section"><div className="section-head"><div><h2>حالة النسخ</h2><p>{latestBackup ? `آخر نسخة قبل ${ageDays} يوم · ${formatDate(toIsoDate(new Date(latestBackup)))}` : "لم تُسجّل نسخة احتياطية بعد."}</p></div><button className="btn btn--ghost" onClick={() => void refreshBackups()} disabled={backupsLoading}>{backupsLoading ? "جارٍ التحديث…" : "تحديث النسخ السحابية"}</button></div>
       <div className="card-list"><div className="entity-card"><div className="entity-card__top"><div><h3>نسخة Excel كاملة</h3><p>الراوندات والجروبات والـPrivate والطلاب والليدز والحضور{canAccessFinance(profile.role) ? " والحركات المالية" : ""} وساعات المدرسين.</p></div><FileDown color="#0ea474" /></div><div className="entity-card__actions"><button className="btn" onClick={() => void exportExcel()}>تحميل Excel</button><button className="btn btn--ghost" onClick={downloadJson}>تنزيل JSON</button><button className="btn btn--ghost" onClick={() => { const snapshot = { ...data, finance: canAccessFinance(profile.role) ? data.finance : [] }; void safeCopy(JSON.stringify(snapshot)).then(() => window.alert("تم نسخ JSON.")); }}><Copy size={14} />نسخ JSON</button></div></div>
