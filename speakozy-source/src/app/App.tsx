@@ -728,7 +728,19 @@ function absenceRisks(data: AcademyData, groups: AcademyGroup[], upTo: string) {
     .sort((a, b) => b.absent - a.absent || a.student.n?.localeCompare(b.student.n ?? "", "ar") || 0);
 }
 
-function HomeView({ data, profile, onTab, onOpenGroup, onOpenNotice, commit }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+function HomeView(props: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+  // Admins get a minimal home (today's summary + notifications); the owner and teachers keep the full dashboard.
+  return props.profile.role === "admin" ? <AdminHomeView {...props} /> : <FullHomeView {...props} />;
+}
+function AdminHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+  // The home page is deliberately minimal: only today's summary (with the groups running today) and the operating notifications.
+  const dueNotices = deriveNotices(data, profile.role, profile.teacherName);
+  return <><PageHead title={profile.role === "teacher" ? "لوحة المدرس" : "لوحة التشغيل"} description={profile.role === "teacher" ? "جلسات اليوم وحضور الطلاب المسندين إليك." : "ملخص اليوم والجروبات الشغالة اليوم والتنبيهات."} />
+    <section className="section"><div className="section-head"><div><h2>ملخص اليوم</h2><p>{formatDate(toIsoDate(), true)}</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("report")}>التقرير اليومي</button></div><TodaySummary data={data} profile={profile} onTab={onTab} /></section>
+    {profile.role !== "teacher" && <SmartRenewalPanel data={data} notices={dueNotices} onTab={onTab} onOpenGroup={onOpenGroup} onOpenNotice={onOpenNotice} />}
+  </>;
+}
+function FullHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice, commit }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
   const operationalGroups = activeGroups(data).filter((group) => {
     const endDate = plannedGroupEndDate(group);
     return !endDate || endDate >= toIsoDate();
