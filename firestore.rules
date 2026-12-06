@@ -15,6 +15,10 @@ service cloud.firestore {
     match /users/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isOwner() || isAdmin());
       allow write: if isOwner();
+      // Public sign-up: a new user may file only their own "pending" request; the owner approves it by changing the role.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.role == "pending"
+        && request.resource.data.keys().hasOnly(["role", "email", "name", "requestedAt"]);
     }
     match /hub/main {
       allow read, create, update: if isOwner() || isAdmin();

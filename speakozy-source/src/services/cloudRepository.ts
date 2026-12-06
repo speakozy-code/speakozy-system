@@ -1,4 +1,5 @@
 import { createUserWithEmailAndPassword, getAuth, signOut, type User } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, where } from "firebase/firestore";
 import { EMPTY_DATA, type AcademyData, type AttendanceRecord, type Profile, type Role, type TeacherAccount } from "../domain/types";
@@ -14,6 +15,7 @@ interface UserDocument { role?: string; teacherName?: string; email?: string; di
 interface TeacherDocument { d?: string; gids?: string[]; updatedAt?: number }
 interface AttendanceDocument { date?: string; gid?: string; mid?: string; status?: string; teacher?: string; teacherUid?: string; updatedAt?: number }
 interface BackupDocument { d?: string; day?: string; createdAt?: number; by?: string; count?: number }
+export interface PendingAccount { uid: string; email: string; name: string; requestedAt: number }
 export interface CloudBackup { id: string; kind: "main" | "finance"; data: string; day: string; createdAt: number; by: string }
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -175,6 +177,7 @@ export class CloudRepository {
     const userSnapshot = await getDoc(doc(firestore, "users", this.user.uid));
     const userDocument = (userSnapshot.data() ?? {}) as UserDocument;
     if (userDocument.role === "disabled" || userDocument.disabledAt) throw new Error("تم إيقاف هذا الحساب من النظام. تواصل مع مالك الأكاديمية إذا كنت تعتقد أن هذا بالخطأ.");
+    if (userDocument.role === "pending") throw new Error("طلب الحساب بتاعك لسه مستني موافقة المالك. هيتفعّل أول ما يوافق عليه.");
     if (userDocument.role === "teacher") {
       this.profile = { uid: this.user.uid, email: this.user.email ?? "", role: "teacher", teacherName: userDocument.teacherName ?? "" };
       const data = await this.loadTeacher();
@@ -239,6 +242,24 @@ export class CloudRepository {
     await setDoc(doc(firestore, "users", uid), input.role === "teacher" ? { role: "teacher", teacherName, email } : { role: input.role, email });
     if (input.role === "teacher") await setDoc(doc(firestore, "teachers", uid), { d: JSON.stringify(EMPTY_DATA), gids: [], updatedAt: Date.now() });
     return uid;
+  }
+
+  /** Owner-only: sign-up requests waiting for approval. */
+  async listPendingAccounts(): Promise<PendingAccount[]> {
+    if (this.profile.role !== "owner") return [];
+    const snapshot = await getDocs(query(collection(firestore, "users"), where("role", "==", "pending")));
+    return snapshot.docs.map((item) => { const value = item.data() as { email?: string; name?: string; requestedAt?: number }; return { uid: item.id, email: value.email ?? "", name: value.name ?? "", requestedAt: Number(value.requestedAt ?? 0) }; })
+      .sort((a, b) => b.requestedAt - a.requestedAt);
+  }
+
+  /** Owner-only: approve a pending request with a role, or reject it. */
+  async decidePendingAccount(account: PendingAccount, decision: { role: "admin" | "teacher" | "marketer"; teacherName?: string } | null): Promise<void> {
+    if (this.profile.role !== "owner") throw new Error("الموافقة على الحسابات متاحة للمالك فقط.");
+    if (!decision) { await setDoc(doc(firestore, "users", account.uid), { role: "disabled", email: account.email, name: account.name, disabledAt: Date.now() }); return; }
+    const teacherName = (decision.teacherName ?? "").trim();
+    if (decision.role === "teacher" && !teacherName) throw new Error("اكتب اسم المدرس زي ما هو مكتوب في الجروبات.");
+    await setDoc(doc(firestore, "users", account.uid), decision.role === "teacher" ? { role: "teacher", teacherName, email: account.email, name: account.name } : { role: decision.role, email: account.email, name: account.name });
+    if (decision.role === "teacher") await setDoc(doc(firestore, "teachers", account.uid), { d: JSON.stringify(EMPTY_DATA), gids: [], updatedAt: Date.now() });
   }
 
   getTeacherDirectory(): TeacherAccount[] { return [...this.teacherDirectory]; }
@@ -625,5 +646,17 @@ export class CloudRepository {
       this.teacherProjectionSyncPending = true;
       console.warn("Teacher projection publish skipped", error);
     }
+  }
+}
+
+/** Public sign-up: creates the login on a second app instance and files a "pending" request the owner must approve. */
+export async function requestAccount(input: { name: string; email: string; password: string }): Promise<void> {
+  const secondary = getApps().find((app) => app.name === "account-request") ?? initializeApp(firebaseConfig, "account-request");
+  const secondaryAuth = getAuth(secondary);
+  try {
+    const user = (await createUserWithEmailAndPassword(secondaryAuth, input.email.trim(), input.password)).user;
+    await setDoc(doc(getFirestore(secondary), "users", user.uid), { role: "pending", email: input.email.trim(), name: input.name.trim(), requestedAt: Date.now() });
+  } finally {
+    await signOut(secondaryAuth).catch(() => undefined);
   }
 }
