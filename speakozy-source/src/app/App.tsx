@@ -1,4 +1,4 @@
-import { memo, type ElementType, type FormEvent, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ElementType, type FormEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArchiveRestore, ArrowUp, BarChart3, Bell, BellRing, BookOpenCheck, CalendarDays, Check, ChevronDown,
   ClipboardCheck, Copy, DollarSign, FileDown, GraduationCap, LayoutDashboard, ListChecks,
@@ -17,7 +17,7 @@ import { retentionByMonth } from "../domain/retention";
 import { dataQualityIssues } from "../domain/data-quality";
 import { applyDuplicateCleanup, cleanupBatches, planDuplicateCleanup, REASON_LABELS, undoDuplicateCleanup } from "../domain/duplicate-cleanup";
 import { AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS, AUTOMATIC_STUDENT_FOLLOWUP_INTERVAL_MS, isAutomaticFollowupDue } from "../domain/followup";
-import type { CloudBackup } from "../services/cloudRepository";
+import type { CloudBackup, PendingAccount } from "../services/cloudRepository";
 
 type Tab = "home" | "report" | "groups" | "private" | "next" | "leads" | "attendance" | "teachers" | "finance" | "retention" | "security" | "marketing" | "scripts";
 
@@ -44,24 +44,40 @@ function Loading() {
   return <div className="loading"><div><div className="spinner" /><strong>جارٍ تجهيز نظام Speakozy…</strong><p>يتم تحميل الصلاحيات والبيانات بأمان.</p></div></div>;
 }
 
-function Login({ error, onLogin }: { error: string; onLogin: (email: string, password: string) => Promise<void> }) {
+function Login({ error, onLogin, onSignUp }: { error: string; onLogin: (email: string, password: string) => Promise<void>; onSignUp: (input: { name: string; email: string; password: string }) => Promise<void> }) {
+  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [name, setName] = useState("");
+  const [signupMessage, setSignupMessage] = useState<{ text: string; ok: boolean } | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitting(true);
-    await onLogin(email, password);
+    if (mode === "signup") {
+      setSignupMessage(null);
+      try {
+        await onSignUp({ name, email, password });
+        setSignupMessage({ text: "تم إرسال طلبك. هتقدر تدخل أول ما المالك يوافق على حسابك.", ok: true });
+        setName(""); setEmail(""); setPassword("");
+      } catch (signupError) {
+        const code = String((signupError as { code?: string })?.code ?? "");
+        setSignupMessage({ text: code.includes("email-already-in-use") ? "الإيميل ده مسجّل قبل كده." : code.includes("weak-password") ? "الباسورد ضعيف، لازم 6 حروف أو أرقام على الأقل." : code.includes("invalid-email") ? "صيغة الإيميل غلط." : "تعذّر إرسال الطلب. حاول تاني.", ok: false });
+      }
+    } else await onLogin(email, password);
     setSubmitting(false);
   };
   return <main className="auth-page"><section className="auth-card" aria-labelledby="login-title">
     <div className="auth-mark"><div className="auth-mark__badge"><BookOpenCheck size={23} /></div><div><strong>SPEAKOZY</strong><small>نظام إدارة الأكاديمية</small></div></div>
     <h1 id="login-title">أهلًا بعودتك</h1><p>سجّل الدخول للوصول إلى لوحة الأكاديمية حسب صلاحيات حسابك.</p>
     <form className="form-stack" onSubmit={submit}>
+      {mode === "signup" && <div className="field"><label htmlFor="signup-name">الاسم</label><input id="signup-name" value={name} onChange={(event) => setName(event.target.value)} required /></div>}
       <div className="field"><label htmlFor="email">البريد الإلكتروني</label><input id="email" dir="ltr" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-      <div className="field"><label htmlFor="password">كلمة المرور</label><input id="password" dir="ltr" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></div>
-      {error && <div className="form-error" role="alert">{error}</div>}
-      <button className="btn" type="submit" disabled={submitting}>{submitting ? "جارٍ تسجيل الدخول…" : "تسجيل الدخول"}</button>
+      <div className="field"><label htmlFor="password">كلمة المرور</label><input id="password" dir="ltr" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={mode === "signup" ? 6 : undefined} required /></div>
+      {mode === "login" && error && <div className="form-error" role="alert">{error}</div>}
+      {mode === "signup" && signupMessage && <div className={signupMessage.ok ? "notice" : "form-error"} role="status">{signupMessage.text}</div>}
+      <button className="btn" type="submit" disabled={submitting}>{submitting ? "جارٍ الإرسال…" : mode === "signup" ? "إرسال طلب حساب" : "تسجيل الدخول"}</button>
+      <button className="btn btn--ghost" type="button" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setSignupMessage(null); }}>{mode === "login" ? "معييش حساب؟ اطلب حساب جديد" : "عندي حساب؟ سجّل الدخول"}</button>
     </form>
     <p className="auth-note">صلاحياتك تظهر تلقائيًا وفق حساب Firebase؛ لا يوجد اختيار دور يدوي داخل النظام.</p>
   </section></main>;
@@ -403,7 +419,7 @@ function AppShell() {
   const notices = useMemo(() => profile ? deriveNotices(data, profile.role, profile.teacherName) : [], [data, profile?.role, profile?.teacherName, noticePulse]);
 
   if (academy.phase === "loading") return <Loading />;
-  if (academy.phase === "signed-out") return window.location.pathname === "/login.html" ? <Login error={academy.error} onLogin={academy.login} /> : <Loading />;
+  if (academy.phase === "signed-out") return window.location.pathname === "/login.html" ? <Login error={academy.error} onLogin={academy.login} onSignUp={academy.signUp} /> : <Loading />;
   if (academy.phase === "error") return <main className="auth-page"><section className="auth-card"><div className="auth-mark"><div className="auth-mark__badge"><ShieldCheck size={23} /></div><div><strong>SPEAKOZY</strong><small>نظام إدارة الأكاديمية</small></div></div><h1>تعذر فتح النظام</h1><p>{academy.error || "تعذر تحميل البيانات أو صلاحيات هذا الحساب."}</p><div className="error-actions"><button className="btn" onClick={academy.retryConnection}>إعادة المحاولة</button><button className="btn btn--ghost" onClick={academy.logout}>العودة لتسجيل الدخول</button></div></section></main>;
   if (!profile) return <Loading />;
 
@@ -513,7 +529,7 @@ function AppShell() {
       {tab === "teachers" && <TeachersView data={data} profile={profile} commit={academy.commit} teacherAccounts={academy.teacherAccounts} onDeleteTeacher={academy.deleteTeacherFromSystem} onOpenGroup={openTeacherGroup} />}
       {tab === "finance" && profile.role === "owner" && <FinanceView data={data} commit={academy.commit} onOpenGroup={openTeacherGroup} />}
       {tab === "retention" && profile.role !== "teacher" && <RetentionView data={data} />}
-      {tab === "security" && profile.role !== "teacher" && <SecurityView createAccount={academy.createAccount} data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} focusArchiveKey={archiveFocusKey} />}
+      {tab === "security" && profile.role !== "teacher" && <SecurityView createAccount={academy.createAccount} listPending={academy.listPendingAccounts} decidePending={academy.decidePendingAccount} data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} focusArchiveKey={archiveFocusKey} />}
       {tab === "scripts" && (profile.role === "owner" || profile.role === "admin") && <ScriptsView data={data} commit={academy.commit} />}
       {tab === "marketing" && canAccessMarketingAnalytics(profile.role) && <MarketingView data={data} profile={profile} commit={academy.commit} refreshProjection={academy.refreshMarketingProjection} />}
     </main>
@@ -2769,6 +2785,29 @@ function mergeBackup(draft: AcademyData, value: Partial<AcademyData>) {
   if (!draft.cur && value.cur) draft.cur = value.cur;
 }
 
+function PendingAccountsPanel({ listPending, decidePending }: { listPending: () => Promise<PendingAccount[]>; decidePending: (account: PendingAccount, decision: { role: "admin" | "teacher" | "marketer"; teacherName?: string } | null) => Promise<void> }) {
+  const [rows, setRows] = useState<PendingAccount[]>([]);
+  const [roles, setRoles] = useState<Record<string, "admin" | "teacher" | "marketer">>({});
+  const [teachers, setTeachers] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+  const load = useCallback(() => { void listPending().then(setRows).catch(() => setError("تعذر تحميل طلبات الحسابات.")); }, [listPending]);
+  useEffect(load, [load]);
+  const decide = async (account: PendingAccount, approve: boolean) => {
+    setError("");
+    try { await decidePending(account, approve ? { role: roles[account.uid] ?? "admin", teacherName: teachers[account.uid] } : null); load(); }
+    catch (decideError) { setError((decideError as Error).message || "تعذر تنفيذ القرار."); }
+  };
+  if (!rows.length && !error) return null;
+  return <section className="section"><div className="section-head"><div><h2>طلبات الحسابات ({rows.length})</h2><p>ناس سجّلت من صفحة الدخول وبتستنى موافقتك. اختار الدور ووافق، أو ارفض.</p></div></div>
+    {error && <div className="form-error" role="alert">{error}</div>}
+    <div className="card-list">{rows.map((account) => <div className="entity-card" key={account.uid}><div className="entity-card__top"><div><h3>{account.name || "بدون اسم"}</h3><p><bdi dir="ltr">{account.email}</bdi></p></div></div>
+      <div className="entity-card__actions">
+        <select aria-label="الدور" value={roles[account.uid] ?? "admin"} onChange={(event) => setRoles({ ...roles, [account.uid]: event.target.value as "admin" | "teacher" | "marketer" })}><option value="admin">أدمن</option><option value="teacher">مدرس</option><option value="marketer">تسويق</option></select>
+        {(roles[account.uid] ?? "admin") === "teacher" && <input placeholder="اسم المدرس في الجروبات" value={teachers[account.uid] ?? ""} onChange={(event) => setTeachers({ ...teachers, [account.uid]: event.target.value })} />}
+        <button className="btn btn--small" onClick={() => void decide(account, true)}>موافقة</button>
+        <button className="btn btn--ghost btn--small" onClick={() => void decide(account, false)}>رفض</button>
+      </div></div>)}</div></section>;
+}
 function CreateAccountPanel({ createAccount }: { createAccount: (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => Promise<void> }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -2799,7 +2838,7 @@ function CreateAccountPanel({ createAccount }: { createAccount: (input: { email:
       <button className="btn" type="submit" disabled={busy}>{busy ? "جارٍ الإنشاء…" : "إنشاء الحساب"}</button>
     </form></section>;
 }
-function SecurityView({ createAccount, data, profile, commit, backups, backupsLoading, loadBackups, refreshBackups, focusArchiveKey }: { createAccount: (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => Promise<void>; data: AcademyData; profile: Profile; commit: Commit; backups: CloudBackup[]; backupsLoading: boolean; loadBackups: () => Promise<CloudBackup[]>; refreshBackups: () => Promise<CloudBackup[]>; focusArchiveKey?: string }) {
+function SecurityView({ createAccount, listPending, decidePending, data, profile, commit, backups, backupsLoading, loadBackups, refreshBackups, focusArchiveKey }: { listPending: () => Promise<PendingAccount[]>; decidePending: (account: PendingAccount, decision: { role: "admin" | "teacher" | "marketer"; teacherName?: string } | null) => Promise<void>; createAccount: (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => Promise<void>; data: AcademyData; profile: Profile; commit: Commit; backups: CloudBackup[]; backupsLoading: boolean; loadBackups: () => Promise<CloudBackup[]>; refreshBackups: () => Promise<CloudBackup[]>; focusArchiveKey?: string }) {
   const [importing, setImporting] = useState(false);
   const [archiveQuery, setArchiveQuery] = useState("");
   const [focusedArchiveKey, setFocusedArchiveKey] = useState(focusArchiveKey ?? "");
@@ -2902,7 +2941,7 @@ function SecurityView({ createAccount, data, profile, commit, backups, backupsLo
   };
   const ageDays = latestBackup ? Math.floor((Date.now() - latestBackup) / 86400000) : null;
   return <><PageHead title="الأمان والنسخ" description="نسخ محلية وسحابية قابلة للاستعادة، وأرشيف يحتفظ بالسجلات بدل حذفها." />
-    {profile.role === "owner" && <CreateAccountPanel createAccount={createAccount} />}
+    {profile.role === "owner" && <><PendingAccountsPanel listPending={listPending} decidePending={decidePending} /><CreateAccountPanel createAccount={createAccount} /></>}
     {backupIsOld && <div className="notice notice--warning">تنبيه: لا توجد نسخة احتياطية حديثة خلال آخر 8 أيام. نزّل نسخة محلية الآن.</div>}
     <section className="section"><div className="section-head"><div><h2>حالة النسخ</h2><p>{latestBackup ? `آخر نسخة قبل ${ageDays} يوم · ${formatDate(toIsoDate(new Date(latestBackup)))}` : "لم تُسجّل نسخة احتياطية بعد."}</p></div><button className="btn btn--ghost" onClick={() => void refreshBackups()} disabled={backupsLoading}>{backupsLoading ? "جارٍ التحديث…" : "تحديث النسخ السحابية"}</button></div>
       <div className="card-list"><div className="entity-card"><div className="entity-card__top"><div><h3>نسخة Excel كاملة</h3><p>الراوندات والجروبات والـPrivate والطلاب والليدز والحضور{canAccessFinance(profile.role) ? " والحركات المالية" : ""} وساعات المدرسين.</p></div><FileDown color="#0ea474" /></div><div className="entity-card__actions"><button className="btn" onClick={() => void exportExcel()}>تحميل Excel</button><button className="btn btn--ghost" onClick={downloadJson}>تنزيل JSON</button><button className="btn btn--ghost" onClick={() => { const snapshot = { ...data, finance: canAccessFinance(profile.role) ? data.finance : [] }; void safeCopy(JSON.stringify(snapshot)).then(() => window.alert("تم نسخ JSON.")); }}><Copy size={14} />نسخ JSON</button></div></div>
