@@ -264,6 +264,13 @@ export function useAcademy() {
     catch (projectionError) { console.warn("Marketing projection update failed", projectionError); setToast({ text: "تعذر تحديث الإحصائيات. راجع قواعد hub/marketing.", tone: "error" }); }
   }, [profile]);
 
+  const createAccount = useCallback(async (input: { email: string; password: string; role: "admin" | "teacher" | "marketer"; teacherName?: string }) => {
+    if (profile?.role !== "owner") throw new Error("إنشاء الحسابات متاح للمالك فقط.");
+    const repo = repository.current;
+    if (!repo || import.meta.env.DEV) throw new Error("المعاينة لا تنشئ حسابات حقيقية.");
+    await repo.createAccount(input);
+  }, [profile]);
+
   const deleteTeacherFromSystem = useCallback(async (name: string): Promise<boolean> => {
     if (profile?.role !== "owner") throw new Error("حذف المدرس متاح للمالك فقط.");
     const repo = repository.current;
@@ -436,6 +443,6 @@ export function useAcademy() {
     return () => window.clearInterval(timer);
   }, [phase, profile?.role, data, enqueueSave, persistLocal]);
 
-  const api = useMemo(() => ({ phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, teacherAccounts }), [phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, teacherAccounts]);
+  const api = useMemo(() => ({ phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, teacherAccounts }), [phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, teacherAccounts]);
   return api;
 }
