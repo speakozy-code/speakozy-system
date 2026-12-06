@@ -32,7 +32,7 @@ const TABS: TabDefinition[] = [
   { id: "leads", label: "الليدز", icon: UserRoundIcon },
   { id: "teachers", label: "المدرسين", icon: CalendarDays },
   { id: "finance", label: "المالية", icon: DollarSign, owner: true },
-  { id: "retention", label: "التجديدات", icon: BarChart3 },
+  { id: "retention", label: "التجديدات", icon: BarChart3, owner: true },
   { id: "marketing", label: "التسويق", icon: BarChart3, owner: true },
   { id: "scripts", label: "السكريبتات", icon: MessageSquare },
   { id: "security", label: "الأمان والنسخ", icon: ShieldCheck }
@@ -528,7 +528,7 @@ function AppShell() {
       {tab === "attendance" && <AttendanceView data={data} profile={profile} initialGroup={selectedGroup} onSelected={setSelectedGroup} setAttendance={academy.setAttendance} commit={academy.commit} />}
       {tab === "teachers" && <TeachersView data={data} profile={profile} commit={academy.commit} teacherAccounts={academy.teacherAccounts} onDeleteTeacher={academy.deleteTeacherFromSystem} onOpenGroup={openTeacherGroup} />}
       {tab === "finance" && profile.role === "owner" && <FinanceView data={data} commit={academy.commit} onOpenGroup={openTeacherGroup} />}
-      {tab === "retention" && profile.role !== "teacher" && <RetentionView data={data} />}
+      {tab === "retention" && profile.role === "owner" && <RetentionView data={data} />}
       {tab === "security" && profile.role !== "teacher" && <SecurityView createAccount={academy.createAccount} listPending={academy.listPendingAccounts} decidePending={academy.decidePendingAccount} listAccounts={academy.listAccounts} setAccountRole={academy.setAccountRole} data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} focusArchiveKey={archiveFocusKey} />}
       {tab === "scripts" && (profile.role === "owner" || profile.role === "admin") && <ScriptsView data={data} commit={academy.commit} />}
       {tab === "marketing" && canAccessMarketingAnalytics(profile.role) && <MarketingView data={data} profile={profile} commit={academy.commit} refreshProjection={academy.refreshMarketingProjection} />}
