@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
 import { enableNetwork } from "firebase/firestore";
 import { auth, firestore } from "../services/firebase";
-import { CloudRepository, mergeRemote, requestAccount, type CloudBackup, type PendingAccount } from "../services/cloudRepository";
+import { CloudRepository, mergeRemote, requestAccount, type AccountRow, type CloudBackup, type PendingAccount } from "../services/cloudRepository";
 import { EMPTY_DATA, type AcademyData, type AttendanceStatus, type Profile, type TeacherAccount } from "../domain/types";
 import { canAccessFinance, isMarketingRole } from "../domain/permissions";
 import { attendanceKey, deleteTeacher, ensureStudentCodes, pruneOrphanAttendance } from "../domain/utils";
@@ -278,6 +278,13 @@ export function useAcademy() {
     if (!repo || import.meta.env.DEV) throw new Error("المعاينة لا تعدّل حسابات حقيقية.");
     await repo.decidePendingAccount(account, decision);
   }, [profile]);
+  const listAccounts = useCallback(async () => { const repo = repository.current; return repo && !import.meta.env.DEV && profile?.role === "owner" ? repo.listAccounts() : []; }, [profile]);
+  const setAccountRole = useCallback(async (account: AccountRow, role: "admin" | "teacher" | "marketer" | "disabled", teacherName?: string) => {
+    if (profile?.role !== "owner") throw new Error("تعديل الحسابات متاح للمالك فقط.");
+    const repo = repository.current;
+    if (!repo || import.meta.env.DEV) throw new Error("المعاينة لا تعدّل حسابات حقيقية.");
+    await repo.setAccountRole(account, role, teacherName);
+  }, [profile]);
   const signUp = useCallback(async (input: { name: string; email: string; password: string }) => {
     if (import.meta.env.DEV) throw new Error("المعاينة لا تنشئ حسابات حقيقية.");
     await requestAccount(input);
@@ -455,6 +462,6 @@ export function useAcademy() {
     return () => window.clearInterval(timer);
   }, [phase, profile?.role, data, enqueueSave, persistLocal]);
 
-  const api = useMemo(() => ({ phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, signUp, teacherAccounts }), [phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, signUp, teacherAccounts]);
+  const api = useMemo(() => ({ phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts }), [phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts]);
   return api;
 }

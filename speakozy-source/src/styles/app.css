@@ -611,3 +611,17 @@ button.teacher-free__slot.is-free:hover { background: #cdf1da; }
 .teacher-free__off, .teacher-free__full { text-align: center; font-size: 12px; padding: 4px; border-radius: 8px; background: #fde8e8; color: #9b1c1c; }
 .teacher-free__off { background: #f3f4f6; color: #6b7280; }
 @media (max-width: 720px) { .teacher-free .teacher-free__grid { grid-template-columns: repeat(7, minmax(112px, 1fr)); } }
+
+/* Owner: accounts list */
+.accounts-table-wrap { overflow-x: auto; }
+.accounts-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.accounts-table th, .accounts-table td { padding: 9px 8px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: middle; }
+.accounts-table th { color: var(--muted); font-size: 12px; font-weight: 700; }
+.accounts-table td .tag { margin-inline-start: 6px; }
+.accounts-table .muted-text { color: var(--muted); font-size: 12px; }
+.accounts-table tr.is-stopped td { opacity: .6; }
+.accounts-table__actions { white-space: nowrap; text-align: left !important; }
+.accounts-table__actions .btn + .btn { margin-inline-start: 6px; }
+.accounts-table select, .accounts-table input { min-width: 120px; }
+.btn--danger-text { color: var(--danger) !important; }
+.older-backups > summary { cursor: pointer; padding: 8px 4px; font-weight: 700; color: var(--muted); }
