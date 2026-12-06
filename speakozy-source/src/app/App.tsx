@@ -728,12 +728,86 @@ function absenceRisks(data: AcademyData, groups: AcademyGroup[], upTo: string) {
     .sort((a, b) => b.absent - a.absent || a.student.n?.localeCompare(b.student.n ?? "", "ar") || 0);
 }
 
-function HomeView({ data, profile, onTab, onOpenGroup, onOpenNotice }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+function HomeView(props: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+  // Admins get a minimal home (today's summary + notifications); the owner and teachers keep the full dashboard.
+  return props.profile.role === "admin" ? <AdminHomeView {...props} /> : <FullHomeView {...props} />;
+}
+function AdminHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
   // The home page is deliberately minimal: only today's summary (with the groups running today) and the operating notifications.
   const dueNotices = deriveNotices(data, profile.role, profile.teacherName);
   return <><PageHead title={profile.role === "teacher" ? "لوحة المدرس" : "لوحة التشغيل"} description={profile.role === "teacher" ? "جلسات اليوم وحضور الطلاب المسندين إليك." : "ملخص اليوم والجروبات الشغالة اليوم والتنبيهات."} />
     <section className="section"><div className="section-head"><div><h2>ملخص اليوم</h2><p>{formatDate(toIsoDate(), true)}</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("report")}>التقرير اليومي</button></div><TodaySummary data={data} profile={profile} onTab={onTab} /></section>
     {profile.role !== "teacher" && <SmartRenewalPanel data={data} notices={dueNotices} onTab={onTab} onOpenGroup={onOpenGroup} onOpenNotice={onOpenNotice} />}
+  </>;
+}
+function FullHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice, commit }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+  const operationalGroups = activeGroups(data).filter((group) => {
+    const endDate = plannedGroupEndDate(group);
+    return !endDate || endDate >= toIsoDate();
+  });
+  const groups = operationalGroups.filter((group) => profile.role !== "teacher" || (!isTeacherNameArchived(data, group.tc) && normalise(group.tc) === normalise(profile.teacherName)));
+  const studentCounts = currentStudentCounts(data, operationalGroups);
+  const activeGroupIds = new Set(groups.map((group) => group.id));
+  const activeStudents = live(data.m).filter((student) => isEnrolledStudent(student) && activeGroupIds.has(student.g));
+  const renewals = activeStudents.filter((student) => student.ren === 1).length;
+  const oldCustomers = activeStudents.filter((student) => studentKind(student) !== "new");
+  const oldRenewed = oldCustomers.filter((student) => student.ren === 1).length;
+  const oldNotRenewing = oldCustomers.filter((student) => student.ren === 2).length;
+  const month = monthKey();
+  const pending = activeStudents.filter((student) => student.pay === 2).length;
+  const dueNotices = deriveNotices(data, profile.role, profile.teacherName);
+  const rounds = live(data.r).filter((round) => isRoundActive(data, round.id));
+  const classificationRounds = live(data.r);
+  const [classificationRoundId, setClassificationRoundId] = useState("");
+  const classificationRound = classificationRounds.find((round) => round.id === classificationRoundId)
+    ?? classificationRounds.find((round) => round.id === data.cur)
+    ?? classificationRounds[0]
+    ?? null;
+  const roundStudentsNow = classificationRound ? studentsInRound(data, classificationRound.id) : [];
+  const roundSources = new Map<string, number>();
+  roundStudentsNow.forEach((student) => { const label = studentSourceLabel(student); roundSources.set(label, (roundSources.get(label) ?? 0) + 1); });
+  return <><PageHead title={profile.role === "teacher" ? "لوحة المدرس" : "لوحة التشغيل"} description={profile.role === "teacher" ? "جروباتك وجلساتك وحضور الطلاب المسندين إليك." : "نظرة تشغيلية على الجروبات والطلاب والمتابعات اليومية."} />
+    <div className="metric-grid">
+      <Metric icon={UsersRound} value={groups.filter((group) => !group.p).length} label={profile.role === "teacher" ? "جروباتي الحالية" : "الجروبات الحالية"} />
+      <Metric icon={LockKeyhole} value={groups.filter((group) => group.p).length} label="جروبات Private" />
+      {profile.role === "owner" && <><Metric icon={GraduationCap} value={studentCounts.groups} label="طلاب الجروبات الحالية" /><Metric icon={LockKeyhole} value={studentCounts.private} label="طلاب Private الحاليون" /><Metric icon={Users} value={studentCounts.total} label="إجمالي الطلاب الحاليين" /></>}
+      {profile.role !== "teacher" && <Metric icon={ArchiveRestore} value={renewals} label="طلاب هيجددوا" />}
+      {profile.role === "owner" && <Metric icon={DollarSign} value={`${incomeForMonth(data, month).toLocaleString("en-US")} ج.م`} label="إيرادات الشهر" />}
+      {profile.role === "owner" && <Metric icon={Bell} value={pending} label="مدفوعات جزئية" />}
+      {profile.role !== "teacher" && <Metric icon={BellRing} value={dueNotices.length} label="متابعات تحتاج إجراء" />}
+    </div>
+    {profile.role !== "teacher" && <section className="section round-classification"><div className="section-head"><div><h2>تجديد العملاء القدام</h2><p>يشمل الجروبات والـPrivate النشطة، ولا يغيّر مقام الريتينشن.</p></div></div><div className="round-classification__stats"><span><b>{oldRenewed}</b> قدام جددوا</span><span><b>{oldNotRenewing}</b> قدام مش هيجددوا</span></div></section>}
+    {profile.role !== "teacher" && <section className="section round-classification">
+      <div className="section-head round-classification__head">
+        <div>
+          <h2>{classificationRound ? `تصنيف طلاب ${roundName(classificationRound)}` : "تصنيف الطلاب"}</h2>
+          <p>تصنيف ومصادر طلاب الجروبات غير المؤرشفة للراوند المختار؛ مستقل عن إجمالي الطلاب والريتينشن.</p>
+        </div>
+        <div className="round-classification__selector">
+          <label className="sr-only" htmlFor="home-classification-round">اختيار الراوند</label>
+          <select id="home-classification-round" aria-label="اختيار الراوند لتصنيف الطلاب" value={classificationRound?.id ?? ""} disabled={!classificationRounds.length} onChange={(event) => setClassificationRoundId(event.target.value)}>
+            {!classificationRounds.length && <option value="">لا توجد راوندات غير مؤرشفة</option>}
+            {classificationRounds.map((round) => <option key={round.id} value={round.id}>{roundName(round)}{round.on === false ? " · متوقفة" : ""}</option>)}
+          </select>
+          <span className="tag tag--muted">{roundStudentsNow.length} طالب</span>
+        </div>
+      </div>
+      <div className="round-classification__stats">
+        <span><b>{roundStudentsNow.filter((student) => studentKind(student) === "new").length}</b> جديد</span>
+        <span><b>{roundStudentsNow.filter((student) => studentKind(student) === "old").length}</b> قديم</span>
+        <span><b>{roundStudentsNow.filter((student) => studentKind(student) === "returned").length}</b> رجع بعد انقطاع</span>
+        <span><b>{roundStudentsNow.filter((student) => studentKind(student) !== "new" && student.ren === 1).length}</b> قديم جدد</span>
+        <span><b>{roundStudentsNow.filter((student) => studentKind(student) !== "new" && student.ren === 2).length}</b> قديم لم يجدد</span>
+        <span><b>{roundStudentsNow.filter((student) => studentKind(student) !== "new" && (student.ren ?? 0) === 0).length}</b> قرار التجديد لم يُسجل</span>
+      </div>
+      <div className="entity-card__meta">{roundSources.size ? [...roundSources].map(([source, count]) => <span className="tag tag--muted" key={source}>{source}: {count}</span>) : <span className="tag tag--muted">لا توجد بيانات مصادر في هذه الراوند</span>}</div>
+    </section>}
+    {profile.role !== "teacher" && <><SmartRenewalPanel data={data} notices={dueNotices} onTab={onTab} onOpenGroup={onOpenGroup} onOpenNotice={onOpenNotice} /><LeadFollowupPanel data={data} onTab={onTab} /><GroupOccupancyPanel data={data} onTab={onTab} /></>}
+    {(profile.role === "owner" || profile.role === "admin") && <><DataQualityPanel data={data} onTab={onTab} onOpenGroup={onOpenGroup} commit={commit} /><TeacherConflictsPanel data={data} onOpenGroup={onOpenGroup} /></>}
+    {profile.role !== "teacher" && <section className="section"><div className="section-head"><div><h2>الراوندات النشطة</h2><p>عدد الطلاب والمتابعات في كل راوند نشط، مع فصل الـPrivate.</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("groups")}>إدارة الجروبات</button></div><div className="round-card-list">{rounds.map((round) => { const roundGroups = groups.filter((group) => !group.p && group.r === round.id); const groupIds = new Set(roundGroups.map((group) => group.id)); const roundStudents = live(data.m).filter((student) => isEnrolledStudent(student) && groupIds.has(student.g)); const decided = roundStudents.filter((student) => student.ren === 1 || student.ren === 2).length; return <button className="round-card" key={round.id} onClick={() => onTab("groups")}><div className="round-card__top"><strong>{roundName(round)}</strong><span className="tag">{roundGroups.length} جروب</span></div><div className="round-card__stats"><span><b>{roundStudents.length}</b> طالب</span><span><b>{roundStudents.filter((student) => student.ren === 1).length}</b> هيجددوا</span><span><b>{roundStudents.filter((student) => student.ren === 2).length}</b> مش هيجددوا</span></div><div className="progress-track"><span style={{ width: roundStudents.length ? `${Math.round(decided / roundStudents.length * 100)}%` : "0%" }} /></div></button>; })}{!rounds.length && <div className="empty">لا توجد راوندات نشطة.</div>}</div></section>}
+    <div className="split"><section className="section"><div className="section-head"><div><h2>إجراءات سريعة</h2><p>افتح الصفحات الأكثر استخدامًا.</p></div></div><div className="card-list"><QuickAction icon={UsersRound} title="إدارة الجروبات والطلاب" description="أضف جروبًا أو طالبًا، وراجع المواعيد والمدفوعات." onClick={() => onTab("groups")} /><QuickAction icon={ListChecks} title="الحضور والغياب" description="اختر الجروب وسجّل حاضرًا أو غائبًا أو اترك الخانة بلا علامة." onClick={() => onTab("attendance")} /><QuickAction icon={GraduationCap} title="تصنيفات الليدز" description="تابع العملاء وتحديد المستوى من قائمة الليدز." onClick={() => onTab("leads")} /></div></section>
+      <section className="section"><div className="section-head"><div><h2>ملخص اليوم</h2><p>{formatDate(toIsoDate(), true)}</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("report")}>التقرير اليومي</button></div><TodaySummary data={data} profile={profile} onTab={onTab} /></section></div>
+    {profile.role !== "teacher" && <FormerStudentsPanel data={data} commit={commit} former={formerStudents(data)} />}
   </>;
 }
 
