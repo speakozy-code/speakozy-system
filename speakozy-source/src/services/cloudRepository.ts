@@ -15,6 +15,9 @@ interface UserDocument { role?: string; teacherName?: string; email?: string; di
 interface TeacherDocument { d?: string; gids?: string[]; updatedAt?: number }
 interface AttendanceDocument { date?: string; gid?: string; mid?: string; status?: string; teacher?: string; teacherUid?: string; updatedAt?: number }
 interface BackupDocument { d?: string; day?: string; createdAt?: number; by?: string; count?: number }
+/** Daily cloud copies are kept this many days, then deleted. */
+export const BACKUP_KEEP_DAYS = 10;
+
 export interface PendingAccount { uid: string; email: string; name: string; requestedAt: number }
 export interface AccountRow { uid: string; email: string; name: string; role: string; teacherName: string; isMe: boolean }
 export interface CloudBackup { id: string; kind: "main" | "finance"; data: string; day: string; createdAt: number; by: string }
@@ -401,6 +404,19 @@ export class CloudRepository {
     return backups.sort((a, b) => b.createdAt - a.createdAt).slice(0, 40);
   }
 
+  /** Owner-only, after today's copy exists: cloud copies older than BACKUP_KEEP_DAYS are deleted. Never touches the newest ones. */
+  private async pruneOldBackups(): Promise<void> {
+    const cutoff = Date.now() - BACKUP_KEEP_DAYS * 86400000;
+    for (const name of ["hubBackups", "finBackups"]) {
+      try {
+        const old = await getDocs(query(collection(firestore, name), where("createdAt", "<", cutoff), limit(100)));
+        await Promise.all(old.docs.map((item) => deleteDoc(item.ref)));
+      } catch (error) {
+        console.warn(`Old ${name} not cleaned`, error);
+      }
+    }
+  }
+
   private async ensureDailyBackups(data: AcademyData): Promise<void> {
     if (import.meta.env.DEV || this.profile.role === "teacher") return;
     const day = toIsoDate();
@@ -416,6 +432,7 @@ export class CloudRepository {
       if (this.profile.role === "owner") {
         const existingFinance = await getDocs(query(collection(firestore, "finBackups"), where("day", "==", day), limit(1)));
         if (existingFinance.empty) await addDoc(collection(firestore, "finBackups"), { d: JSON.stringify(data.finance), day, createdAt: Date.now(), by: this.profile.email, count: data.finance.length });
+        await this.pruneOldBackups();
       }
     } catch (error) {
       this.lastBackupAttemptDay = "";
