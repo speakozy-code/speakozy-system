@@ -25,7 +25,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /hub/marketing {
-      allow read: if isOwner() || isMarketing();
+      allow read: if isOwner() || isAdmin() || isMarketing();
       allow create, update: if isOwner() || isAdmin();
       allow delete: if false;
     }
@@ -35,11 +35,14 @@ service cloud.firestore {
     }
     match /hubBackups/{id} {
       allow read, create: if isOwner() || isAdmin();
-      allow update, delete: if false;
+      allow update: if false;
+      // only the owner, and only copies older than 10 days
+      allow delete: if isOwner() && resource.data.createdAt < request.time.toMillis() - 864000000;
     }
     match /finBackups/{id} {
       allow read, create: if isOwner();
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isOwner() && resource.data.createdAt < request.time.toMillis() - 864000000;
     }
     match /teachers/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isOwner() || isAdmin());
