@@ -2439,11 +2439,12 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
     else if (roundFilter && roundFilter !== "pv" && !monthRoundIds.includes(roundFilter)) setRoundFilter("");
   }, [includesPrivate, month, monthRoundKey, roundFilter]);
   const groups = monthGroups.filter((group) => !roundFilter || (roundFilter === "pv" ? Boolean(group.p) : !group.p && group.r === roundFilter));
-  // only what is running now: a group or Private shows from its start date until its last session
+  // the timetable is the coming 7 days: a group shows if it runs on any of them (the day columns then check each date)
+  const weekEnd = timetableDate(today, 6);
   const timetableGroups = groups.filter((group) => {
     const endDate = plannedGroupEndDate(group);
     const startDate = String(group.s ?? "").slice(0, 10);
-    return (!endDate || endDate >= today) && (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate <= today);
+    return (!endDate || endDate >= today) && (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || startDate <= weekEnd);
   });
   const record = data.teacherHours.find((row) => normalise(row.name) === normalise(teacher));
   const [weekly, setWeekly] = useState(String(record?.weeklyHours ?? ""));
@@ -2512,7 +2513,7 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
       {hours.details.length ? <div className="card-list">{hours.details.map((detail) => <div className="entity-card" key={detail.group.id}><div className="entity-card__top"><div><h3><button type="button" className="hours-group-link" onClick={() => onOpenGroup(detail.group)}>{detail.group.p ? privateStudentLabel(detail.group, data) : groupLabel(detail.group)}</button></h3><p>{detail.sessions} جلسة × {durationHours(detail.group)} ساعة</p></div><span className="tag">{Math.round(detail.hours * 100) / 100} ساعة</span></div><div className="entity-card__actions"><button className="btn btn--ghost btn--small" onClick={() => onOpenGroup(detail.group)}>فتح الجروب</button></div></div>)}</div> : <div className="empty">لا توجد جلسات بهذا الشهر والراوند للمدرس المختار.</div>}
     </details>
     <TeacherSessionSchedule groups={groups} data={data} month={month} onOpenGroup={onOpenGroup} />
-     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجروبات اللي بدأت ولسه مخلصتش بس هي اللي بتظهر هنا (اللي لسه ميعاد بدايته مجاش مش بيظهر قبل يومه)؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div>{profile.role !== "teacher" && teacher && <ExtraSlotForm data={data} teacher={teacher} commit={commit} />}<Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} extras={teacher ? teacherExtraSlots(data, teacher) : []} onRemoveExtra={profile.role !== "teacher" && teacher ? (id) => { if (window.confirm("حذف الميعاد ده من جدول المدرس؟")) commit((draft) => removeTeacherExtraSlot(draft, teacher, id), "تم حذف الميعاد."); } : undefined} /></section>
+     <section className="section"><div className="section-head"><div><h2>الجدول الأسبوعي</h2><p>الجدول ده للـ7 أيام الجاية (التاريخ تحت اسم كل يوم). الجروب بيظهر من يوم بدايته لحد آخر سيشن، ومش بيظهر في يوم قبل ما يبدأ؛ وتبقى الجلسات السابقة ضمن ملخص الشهر والساعات المحسوبة.</p></div></div>{profile.role !== "teacher" && teacher && <ExtraSlotForm data={data} teacher={teacher} commit={commit} />}<Timetable groups={timetableGroups} data={data} onOpenGroup={onOpenGroup} extras={teacher ? teacherExtraSlots(data, teacher) : []} onRemoveExtra={profile.role !== "teacher" && teacher ? (id) => { if (window.confirm("حذف الميعاد ده من جدول المدرس؟")) commit((draft) => removeTeacherExtraSlot(draft, teacher, id), "تم حذف الميعاد."); } : undefined} /></section>
   </>;
 }
 function ExtraSlotForm({ data, teacher, commit }: { data: AcademyData; teacher: string; commit: Commit }) {
@@ -2544,11 +2545,28 @@ function ExtraSlotForm({ data, teacher, commit }: { data: AcademyData; teacher: 
   </div>;
 }
 
+/** The ISO date `offset` days after `iso`. */
+function timetableDate(iso: string, offset: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return toIsoDate(new Date(y, m - 1, d + offset));
+}
+/** The date each weekday column stands for: its next occurrence from today (today included). */
+function timetableDayDate(weekday: number, today = toIsoDate()): string {
+  const [y, m, d] = today.split("-").map(Number);
+  const dow = new Date(y, m - 1, d).getDay();
+  return timetableDate(today, (weekday - dow + 7) % 7);
+}
+const groupRunsOn = (group: AcademyGroup, date: string) => {
+  const start = String(group.s ?? "").slice(0, 10);
+  const end = plannedGroupEndDate(group);
+  return (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start <= date) && (!end || end >= date);
+};
+
 function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { groups: AcademyGroup[]; data: AcademyData; onOpenGroup: (group: AcademyGroup) => void; extras?: { id: string; day: number; from: string; to: string; label?: string }[]; onRemoveExtra?: (id: string) => void }) {
   const slots = Array.from({ length: 16 }, (_, index) => index + 8);
   const occupied: Record<number, Record<number, boolean>> = {};
   WEEKDAYS.forEach((day) => { occupied[day.d] = {}; });
-  return <div className="schedule-wrap"><table className="schedule"><thead><tr><th>الوقت</th>{WEEKDAYS.map((day) => <th key={day.d}>{day.n}</th>)}</tr></thead><tbody>{slots.map((hour) => <tr key={hour}>
+  return <div className="schedule-wrap"><table className="schedule"><thead><tr><th>الوقت</th>{WEEKDAYS.map((day) => { const date = timetableDayDate(day.d); return <th key={day.d}>{day.n}<small className="schedule__date">{Number(date.slice(8, 10))}/{Number(date.slice(5, 7))}</small></th>; })}</tr></thead><tbody>{slots.map((hour) => <tr key={hour}>
     <td className="schedule__time">{formatTime(`${String(hour).padStart(2, "0")}:00`)} – {formatTime(`${String((hour + 1) % 24).padStart(2, "0")}:00`)}</td>
     {WEEKDAYS.map((day) => {
       if (occupied[day.d][hour]) return null;
@@ -2556,7 +2574,7 @@ function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { 
       const groupEnd = (group: AcademyGroup) => groupStart(group) + Math.max(60, Math.round(durationHours(group) * 60));
       const slotStart = (slot: { from: string }) => { const [h, m] = slot.from.split(":").map(Number); return h * 60 + (m || 0); };
       const slotEnd = (slot: { to: string }) => { const [h, m] = (slot.to === "00:00" ? "24:00" : slot.to).split(":").map(Number); return h * 60 + (m || 0); };
-      const dayGroups = groups.filter((group) => groupDays(group).includes(day.d) && groupStart(group) >= 0);
+      const dayGroups = groups.filter((group) => groupDays(group).includes(day.d) && groupStart(group) >= 0 && groupRunsOn(group, timetableDayDate(day.d)));
       const dayExtras = extras.filter((slot) => Number(slot.day) === day.d);
       // the cell starts at this hour and grows while something else starts inside it, so nothing gets hidden under a long block
       let endHour = hour + 1;
