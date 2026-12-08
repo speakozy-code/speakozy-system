@@ -1080,6 +1080,7 @@ function GroupForm({ data, profile, teacherAccounts, isPrivate, onCancel, onCrea
   const [name, setName] = useState("");
   const [lookup, setLookup] = useState("");
   const [lookupFeedback, setLookupFeedback] = useState("");
+  const [lookupMatches, setLookupMatches] = useState<Array<Student | Lead>>([]);
   const [loadedStudent, setLoadedStudent] = useState<Student | null>(null);
   const [studentPhone, setStudentPhone] = useState("");
   const [studentLevel, setStudentLevel] = useState("");
@@ -1099,24 +1100,32 @@ function GroupForm({ data, profile, teacherAccounts, isPrivate, onCancel, onCrea
   // The end date follows the start date and days: the 8th session. It can still be edited by hand.
   useEffect(() => { const auto = eighthSessionDate(days, startDate); if (auto) setEndDate(auto); }, [days, startDate]);
   const teachers = useMemo(() => teacherNames(data, teacherAccounts), [data, teacherAccounts]);
+  const applyPrivateRecord = (record: Student | Lead) => {
+    setLoadedStudent(record as Student); setLookupMatches([]);
+    setName(record.n ?? ""); setStudentPhone(record.ph ?? ""); setStudentLevel(record.lv ?? "");
+    const kind = (record as Student).kind;
+    setStudentKind(kind === "new" || kind === "old" || kind === "returned" ? kind : (record as Student).nw ? "new" : "old");
+    setStudentSource(record.source ?? ""); setStudentSourceOther(record.sourceOther ?? "");
+    setLookupFeedback(`تم جلب بيانات ${record.n || "الطالب"} (${studentCodeFor(record)}).`);
+    setFormError("");
+  };
   const loadPrivateStudent = () => {
     const value = lookup.trim();
+    setLookupMatches([]);
     if (!value) { setLookupFeedback("اكتب كود SPK أو جزءًا من رقم الهاتف."); return; }
-    const phoneNeedle = personPhone(value);
-    const matches = live(data.m).filter((student) => matchesStudentCode(studentCodeFor(student), value)
-      || (!isStudentCodeQuery(value) && phoneMatches(student.ph, value)))
-      .filter((student, index, all) => !all.slice(0, index).some((other) => sameStudentIdentity(other, student)))
-      .sort((a, b) => Number(isActiveStudentEnrollment(b, data)) - Number(isActiveStudentEnrollment(a, data)));
-    if (!matches.length) { setLoadedStudent(null); setLookupFeedback("لم أجد سجلًا بهذا الكود أو جزء الهاتف."); return; }
-    if (matches.length > 1 && isActiveStudentEnrollment(matches[0], data) === isActiveStudentEnrollment(matches[1], data)) {
-      setLoadedStudent(null); setLookupFeedback(`وجدت ${matches.length} سجلات محتملة. استخدم رقمًا أطول لتحديد الطالب بدقة.`); return;
-    }
-    const student = matches[0];
-    setLoadedStudent(student);
-    setName(student.n ?? ""); setStudentPhone(student.ph ?? ""); setStudentLevel(student.lv ?? "");
-    setStudentKind(student.kind === "new" || student.kind === "old" || student.kind === "returned" ? student.kind : student.nw ? "new" : "old"); setStudentSource(student.source ?? ""); setStudentSourceOther(student.sourceOther ?? "");
-    setLookupFeedback(`تم جلب بيانات ${student.n || "الطالب"} (${student.studentCode || studentCodeFor(student)}).`);
-    setFormError("");
+    const byCode = (record: Student | Lead) => matchesStudentCode(studentCodeFor(record), value) || matchesStudentCode(record.studentCode, value);
+    const byPhone = (record: Student | Lead) => !isStudentCodeQuery(value) && personPhone(value).length >= 3 && phoneMatches(record.ph, value);
+    // students and leads (a level-test person is a lead), exact code first, then the active one, then the newest
+    const all: Array<Student | Lead> = [...live(data.m), ...live(data.l)];
+    const codeHits = all.filter(byCode);
+    const pool = codeHits.length ? codeHits : all.filter(byPhone);
+    const matches = pool
+      .sort((a, b) => Number(isActiveStudentEnrollment(b as Student, data)) - Number(isActiveStudentEnrollment(a as Student, data)) || Number((b as Student).ts ?? 0) - Number((a as Student).ts ?? 0))
+      .filter((record, index, list) => !list.slice(0, index).some((other) => sameStudentIdentity(other, record)));
+    if (!matches.length) { setLoadedStudent(null); setLookupFeedback("لم أجد طالب ولا ليد بهذا الكود أو جزء الهاتف."); return; }
+    if (matches.length === 1) { applyPrivateRecord(matches[0]); return; }
+    setLoadedStudent(null); setLookupMatches(matches.slice(0, 8));
+    setLookupFeedback(`لقيت ${matches.length} أشخاص، اختار الصح:`);
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -1148,7 +1157,7 @@ function GroupForm({ data, profile, teacherAccounts, isPrivate, onCancel, onCrea
     }
     commit((draft) => {
       draft.g.push(group);
-      if (isPrivate) { const studentId = uid(); const historical = draft.m.find((student) => loadedStudent && student.id === loadedStudent.id) ?? draft.m.find((student) => samePerson(privateCandidate, student)); const kind = historical && studentKind === "new" ? "returned" : studentKind; draft.m.push({ id: studentId, profileId: historical?.profileId || historical?.id || studentId, studentCode: historical?.studentCode || (historical ? studentCodeFor(historical) : undefined), enrollmentType: "private", g: id, r: "pv", n: name.trim(), ph: studentPhone.trim(), lv: studentLevel, kind, subscriptionClass: historical ? "renewal" : studentKind === "new" ? "new" : "renewal", source: studentSource || historical?.subscriptionSource || historical?.source || "", subscriptionSource: studentSource || historical?.subscriptionSource || historical?.source || "", sourceOther: studentSourceOther.trim() || historical?.sourceOther || "", nw: kind === "new" ? 1 : 0, pay: 0, ren: 0, lvPaid: profile.role === "owner" ? Number(studentLevelCount) : 1 }); draft.l.filter((lead) => !lead.x && samePerson(privateCandidate, lead)).forEach((lead) => { lead.x = 1; lead.xa = Date.now(); }); }
+      if (isPrivate) { const studentId = uid(); const historical = draft.m.find((student) => loadedStudent && student.id === loadedStudent.id) ?? draft.m.find((student) => samePerson(privateCandidate, student)); const loadedLead = loadedStudent ? draft.l.find((lead) => lead.id === loadedStudent.id) : undefined; const kind = historical && studentKind === "new" ? "returned" : studentKind; draft.m.push({ id: studentId, profileId: historical?.profileId || historical?.id || loadedLead?.profileId || loadedLead?.movedFromStudentId || loadedLead?.id || studentId, studentCode: historical?.studentCode || (historical ? studentCodeFor(historical) : loadedLead ? studentCodeFor(loadedLead) : undefined), enrollmentType: "private", g: id, r: "pv", n: name.trim(), ph: studentPhone.trim(), lv: studentLevel, kind, subscriptionClass: historical ? "renewal" : studentKind === "new" ? "new" : "renewal", source: studentSource || historical?.subscriptionSource || historical?.source || "", subscriptionSource: studentSource || historical?.subscriptionSource || historical?.source || "", sourceOther: studentSourceOther.trim() || historical?.sourceOther || "", nw: kind === "new" ? 1 : 0, pay: 0, ren: 0, lvPaid: profile.role === "owner" ? Number(studentLevelCount) : 1 }); draft.l.filter((lead) => !lead.x && samePerson(privateCandidate, lead)).forEach((lead) => { lead.x = 1; lead.xa = Date.now(); }); }
     }, isPrivate ? "تم إنشاء جروب Private للطالب." : "تمت إضافة الجروب.");
     onCancel();
     onCreated?.(id);
@@ -1156,7 +1165,7 @@ function GroupForm({ data, profile, teacherAccounts, isPrivate, onCancel, onCrea
   return <section className="section">
     <div className="section-head"><div><h2>{isPrivate ? "إضافة Private" : "إضافة جروب"}</h2><p>{isPrivate ? "ينشأ جروب بعنوان اسم الطالب، ويضم طالبًا واحدًا مع بيانات المستوى والهاتف والأيام والمدرس والموعد والفترة." : "اختر مستوى الجروب والمدرس من القوائم المعتمدة؛ سيظهر الموعد ككتلة واحدة من البداية للنهاية."}</p></div><button className="btn btn--ghost btn--icon" onClick={onCancel} aria-label="إلغاء"><X size={17} /></button></div>
     <form className="grid-form" onSubmit={submit}>
-      {isPrivate && <div className="field span-2"><label htmlFor="private-student-lookup">جلب بيانات طالب موجود</label><div className="toolbar"><input id="private-student-lookup" value={lookup} onChange={(event) => setLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); loadPrivateStudent(); } }} placeholder="كود SPK أو جزء من رقم الهاتف" /><button type="button" className="btn btn--ghost" onClick={loadPrivateStudent}>جلب البيانات</button></div>{lookupFeedback && <small role="status">{lookupFeedback}</small>}</div>}
+      {isPrivate && <div className="field span-2"><label htmlFor="private-student-lookup">جلب بيانات طالب موجود</label><div className="toolbar"><input id="private-student-lookup" value={lookup} onChange={(event) => setLookup(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); loadPrivateStudent(); } }} placeholder="كود SPK أو جزء من رقم الهاتف" /><button type="button" className="btn btn--ghost" onClick={loadPrivateStudent}>جلب البيانات</button></div>{lookupFeedback && <small role="status">{lookupFeedback}</small>}{lookupMatches.length > 0 && <div className="lookup-matches">{lookupMatches.map((record) => <button type="button" className="btn btn--ghost btn--small" key={record.id} onClick={() => applyPrivateRecord(record)}><b>{record.n || "بدون اسم"}</b> <span dir="ltr">{studentCodeFor(record)}</span> · <span dir="ltr">{record.ph || "—"}</span>{data.l.some((lead) => lead.id === record.id) ? " · ليد" : ""}</button>)}</div>}</div>}
       <div className="field"><label>{isPrivate ? "اسم الطالب واسم الجروب" : "مستوى الجروب"}</label>{isPrivate ? <input value={name} onChange={(event) => { setName(event.target.value); setFormError(""); }} required /> : <select value={name} onChange={(event) => { setName(event.target.value); setFormError(""); }} required><option value="">اختر المستوى</option>{LEVELS.map((item) => <option key={item}>{item}</option>)}</select>}</div>
       {isPrivate && <><div className="field"><label>هاتف الطالب</label><input dir="ltr" value={studentPhone} onChange={(event) => setStudentPhone(event.target.value)} required /><small>رقم واحد للطالب صاحب هذا الجروب.</small></div><div className="field"><label>مستوى الطالب</label><select value={studentLevel} onChange={(event) => setStudentLevel(event.target.value)} required><option value="">اختر المستوى</option>{LEVELS.map((item) => <option key={item}>{item}</option>)}</select></div><div className="field"><label>تصنيف الطالب</label><select value={studentKind} onChange={(event) => setStudentKind(event.target.value as StudentKind)}><option value="new">جديد</option><option value="old">قديم</option><option value="returned">قديم رجع بعد انقطاع</option></select></div><div className="field"><label>مصدر الطالب</label><select value={studentSource} onChange={(event) => setStudentSource(event.target.value)}><option value="">اختر المصدر</option>{STUDENT_SOURCES.map((source) => <option key={source} value={source}>{source}</option>)}</select></div>{studentSource === "أخرى" && <div className="field"><label>وصف المصدر</label><input value={studentSourceOther} onChange={(event) => setStudentSourceOther(event.target.value)} /></div>}{profile.role === "owner" && <div className="field"><label>عدد الليفلات المدفوعة للطالب</label><select value={studentLevelCount} onChange={(event) => setStudentLevelCount(event.target.value)}>{LEVEL_COUNTS.map((count) => <option key={count} value={count}>{count} ليفل مدفوع</option>)}</select></div>}</>}
       <div className="field"><label>الأيام</label><select value={days} onChange={(event) => setDays(event.target.value)} required={isPrivate}><option>السبت والثلاثاء</option><option>الأحد والأربعاء</option><option>الاثنين والخميس</option></select></div>
