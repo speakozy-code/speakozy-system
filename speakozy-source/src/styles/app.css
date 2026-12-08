@@ -625,3 +625,4 @@ button.teacher-free__slot.is-free:hover { background: #cdf1da; }
 .accounts-table select, .accounts-table input { min-width: 120px; }
 .btn--danger-text { color: var(--danger) !important; }
 .older-backups > summary { cursor: pointer; padding: 8px 4px; font-weight: 700; color: var(--muted); }
+.schedule .schedule__date { display: block; font-size: 11px; font-weight: 600; opacity: .6; }
