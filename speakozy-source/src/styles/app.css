@@ -626,3 +626,5 @@ button.teacher-free__slot.is-free:hover { background: #cdf1da; }
 .btn--danger-text { color: var(--danger) !important; }
 .older-backups > summary { cursor: pointer; padding: 8px 4px; font-weight: 700; color: var(--muted); }
 .schedule .schedule__date { display: block; font-size: 11px; font-weight: 600; opacity: .6; }
+.lookup-matches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lookup-matches .btn { font-weight: 500; }
