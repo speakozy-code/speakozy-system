@@ -84,7 +84,7 @@ function Login({ error, onLogin, onSignUp }: { error: string; onLogin: (email: s
 }
 
 function visibleTabs(role: Role): TabDefinition[] {
-  if (role === "teacher") return TABS.filter((tab) => tab.id === "groups" || tab.id === "attendance" || tab.id === "teachers").map((tab) => tab.id === "groups" ? { ...tab, label: "جروباتي" } : tab);
+  if (role === "teacher") return TABS.filter((tab) => tab.id === "attendance" || tab.id === "teachers");
   if (isMarketingRole(role)) return TABS.filter((tab) => tab.id === "marketing");
   return TABS.filter((tab) => !tab.owner || role === "owner");
 }
@@ -350,7 +350,7 @@ function AppShell() {
     if (academy.phase === "ready" && path !== "/system-preview.html") window.location.replace("/system-preview.html");
   }, [academy.phase]);
   useEffect(() => {
-    if (academy.phase === "ready" && profile?.role === "teacher" && tab === "home") setTab("groups");
+    if (academy.phase === "ready" && profile?.role === "teacher" && (tab === "home" || tab === "groups" || tab === "private")) setTab("attendance");
   }, [academy.phase, profile?.role, tab]);
   useEffect(() => { if (academy.phase === "ready" && isMarketingRole(profile?.role) && tab !== "marketing") setTab("marketing"); }, [academy.phase, profile?.role]);
   useEffect(() => {
@@ -429,11 +429,13 @@ function AppShell() {
   const openTeacherGroup = (requested: AcademyGroup) => {
     const group = data.g.find((item) => item.id === requested.id) ?? requested;
     if (group.x) { setArchiveFocusKey(`g:${group.id}`); setSelectedGroup(""); chooseTab("security"); return; }
-    setArchiveFocusKey(""); setSelectedGroup(group.id); setGroupFocusId(group.id); chooseTab(group.p && profile.role !== "teacher" ? "private" : "groups");
+    if (profile.role === "teacher") { setArchiveFocusKey(""); openAttendance(group.id); return; }
+    setArchiveFocusKey(""); setSelectedGroup(group.id); setGroupFocusId(group.id); chooseTab(group.p ? "private" : "groups");
   };
   const selectNoticeGroup = (groupId?: string) => {
     const group = data.g.find((item) => item.id === groupId);
     if (groupId) { setSelectedGroup(groupId); setGroupFocusId(groupId); }
+    if (profile.role === "teacher") { openAttendance(groupId); return; }
     chooseTab(group?.p ? "private" : "groups");
   };
   const openNoticeCard = (notice: AppNotice) => {
@@ -521,7 +523,7 @@ function AppShell() {
       {(profile.role === "owner" || profile.role === "admin") && ["groups", "private", "next", "leads"].includes(tab) && <StudentCodeTransfer key={tab} data={data} commit={academy.commit} />}
        {tab === "home" && !isMarketingRole(profile.role) && <HomeView data={data} profile={profile} onTab={chooseTab} onOpenGroup={openTeacherGroup} onOpenNotice={openNoticeCard} commit={academy.commit} />}
       {tab === "report" && <ReportView data={data} profile={profile} onOpenAttendance={openAttendance} />}
-      {tab === "groups" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate={false} selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
+      {tab === "groups" && profile.role !== "teacher" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate={false} selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
       {tab === "private" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
       {tab === "next" && <LeadsView data={data} bucket="next" commit={academy.commit} />}
       {tab === "leads" && <LeadsView data={data} bucket="leads" commit={academy.commit} />}
