@@ -219,7 +219,7 @@ export class CloudRepository {
     const data = parseData(mainDocument.d);
     data.finance = finance;
     this.baseData = clone(data);
-    await this.reconcileAllAttendance(data);
+    void this.reconcileAllAttendance(data).catch((error: unknown) => console.warn("Attendance reconciliation deferred", error));
     if (!import.meta.env.DEV) {
       void this.ensureDailyBackups(data);
     }
@@ -326,7 +326,7 @@ export class CloudRepository {
     const data = parseData(teacherDocument.d);
     data.l = [];
     data.finance = [];
-    await this.reconcileTeacherAttendance(data);
+    void this.reconcileTeacherAttendance(data).catch((error: unknown) => console.warn("Attendance reconciliation deferred", error));
     this.baseData = clone(data);
     return data;
   }
@@ -500,11 +500,17 @@ export class CloudRepository {
         });
         this.attendanceMirror = nextMirror;
         this.attendanceKeyByDocumentId = documentKeys;
-        data.attendance = mergeAttendanceRecords(data.attendance, [...nextMirror.values()], data.attendance);
+        const merged = mergeAttendanceRecords(data.attendance, [...nextMirror.values()], data.attendance);
+        const mergedKeys = new Set(merged.map((record) => attendanceKey(record)));
+        const initialChanges: AttendanceDelta[] = merged.map((record) => ({ type: "upsert", record }));
+        data.attendance.forEach((record) => {
+          if (!mergedKeys.has(attendanceKey(record))) initialChanges.push({ type: "remove", record });
+        });
         this.attendanceSyncReady = true;
         this.resolveAttendanceReady?.();
         this.resolveAttendanceReady = null;
         this.rejectAttendanceReady = null;
+        this.deliverAttendanceChanges(initialChanges);
         return;
       }
       const changes: AttendanceDelta[] = [];
