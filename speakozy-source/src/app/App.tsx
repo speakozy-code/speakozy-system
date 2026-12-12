@@ -44,6 +44,58 @@ function Loading() {
   return <div className="loading"><div><div className="spinner" /><strong>جارٍ تجهيز نظام Speakozy…</strong><p>يتم تحميل الصلاحيات والبيانات بأمان.</p></div></div>;
 }
 
+/** Custom pull-to-refresh: native browser gestures don't fire inside an installed/standalone PWA, so this reproduces the gesture and does a full reload (fresh code + fresh data). */
+function PullToRefresh() {
+  const [pullHeight, setPullHeight] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const startY = useRef(0);
+  const active = useRef(false);
+  const distanceRef = useRef(0);
+  const refreshingRef = useRef(false);
+
+  useEffect(() => {
+    const THRESHOLD = 68;
+    const MAX = 96;
+    const reset = () => { active.current = false; distanceRef.current = 0; setPullHeight(0); };
+    const onTouchStart = (event: TouchEvent) => {
+      if (refreshingRef.current || window.scrollY > 0 || event.touches.length !== 1) return;
+      active.current = true;
+      startY.current = event.touches[0].clientY;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (!active.current) return;
+      if (window.scrollY > 0) { reset(); return; }
+      const delta = event.touches[0].clientY - startY.current;
+      if (delta <= 0) { reset(); return; }
+      const next = Math.min(delta * 0.5, MAX);
+      distanceRef.current = next;
+      setPullHeight(next);
+    };
+    const onTouchEnd = () => {
+      if (!active.current) return;
+      active.current = false;
+      if (distanceRef.current >= THRESHOLD) {
+        refreshingRef.current = true;
+        setRefreshing(true);
+        window.location.reload();
+      } else reset();
+    };
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: true });
+    window.addEventListener("touchend", onTouchEnd, { passive: true });
+    window.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, []);
+
+  if (!pullHeight && !refreshing) return null;
+  return <div className="pull-refresh" style={{ height: refreshing ? 54 : Math.round(pullHeight) }}><div className="pull-refresh__spinner" /></div>;
+}
+
 function Login({ error, onLogin, onSignUp }: { error: string; onLogin: (email: string, password: string) => Promise<void>; onSignUp: (input: { name: string; email: string; password: string }) => Promise<void> }) {
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [name, setName] = useState("");
@@ -497,6 +549,7 @@ function AppShell() {
   };
 
   return <div className="app-shell">
+    <PullToRefresh />
     <button className="mobile-menu" onClick={() => setDrawer(true)} aria-label="فتح القائمة"><Menu size={20} /></button>
     {drawer && <div className="sidebar-backdrop" onClick={() => setDrawer(false)} />}
     <header className="topbar">
