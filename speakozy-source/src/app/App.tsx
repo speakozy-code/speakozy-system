@@ -2705,7 +2705,8 @@ function MarketingView({ data, profile, commit, refreshProjection }: { data: Aca
   const [compareFirst, setCompareFirst] = useState(months[0] ?? monthKey());
   const [compareSecond, setCompareSecond] = useState(months[1] ?? months[0] ?? monthKey());
   const [roundId, setRoundId] = useState("");
-  const [source, setSource] = useState("");
+  const marketerLockedToInstagram = isMarketingRole(profile.role);
+  const [source, setSource] = useState(marketerLockedToInstagram ? "Instagram" : "");
   const groups = new Map(nonArchivedGroups(data).map((group) => [group.id, group]));
   const rows = live(data.m).flatMap((student) => {
     const group = groups.get(student.g);
@@ -2719,7 +2720,7 @@ function MarketingView({ data, profile, commit, refreshProjection }: { data: Aca
   const newSubscriptionValue = newRows.reduce((sum, row) => sum + Number(row.student.amount ?? 0), 0);
   const renewalSubscriptionValue = renewalRows.reduce((sum, row) => sum + Number(row.student.amount ?? 0), 0);
   const rounds = live(data.r).filter((round) => !round.x && !round.pl);
-  const sourceOptions = [...new Set([...STUDENT_SOURCES, ...live(data.m).map((student) => student.source || student.subscriptionSource || "").filter(Boolean)])];
+  const sourceOptions = marketerLockedToInstagram ? ["Instagram"] : [...new Set([...STUDENT_SOURCES, ...live(data.m).map((student) => student.source || student.subscriptionSource || "").filter(Boolean)])];
   const sourceStats = sourceOptions.map((sourceName) => {
     const sourceRows = rows.filter(({ student }) => (student.source || student.subscriptionSource || "") === sourceName);
     const subscriptions = sourceRows.filter(({ student }) => (student.subscriptionClass || (studentKind(student) === "new" ? "new" : "renewal")) === "new");
@@ -2775,7 +2776,7 @@ function MarketingView({ data, profile, commit, refreshProjection }: { data: Aca
     { label: "Retention", first: firstComparison.retention === null ? "—" : `${firstComparison.retention.toFixed(1)}%`, second: secondComparison.retention === null ? "—" : `${secondComparison.retention.toFixed(1)}%`, change: firstComparison.retention === null || secondComparison.retention === null ? "—" : `${(secondComparison.retention - firstComparison.retention).toFixed(1)} نقطة` }
   ];
   return <><PageHead title="إحصائيات التسويق" description="أعداد التسجيلات وتصنيفاتها ومصادرها وإيراد الاشتراكات الجديدة، حسب الشهر والراوند." actions={profile.role === "owner" ? <button className="btn btn--ghost btn--small" onClick={() => void refreshProjection()}>تحديث بيانات المسوّق</button> : undefined} />
-    <section className="section"><div className="toolbar"><label className="field"><span>الشهر</span><select className="search-input" value={month} onChange={(event) => setMonth(event.target.value)}>{months.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label className="field"><span>الراوند</span><select className="search-input" value={roundId} onChange={(event) => setRoundId(event.target.value)}><option value="">كل الراوندات</option><option value="pv">Private</option>{rounds.map((round) => <option key={round.id} value={round.id}>{roundName(round)}</option>)}</select></label><label className="field"><span>المصدر</span><select className="search-input" value={source} onChange={(event) => setSource(event.target.value)}><option value="">كل المصادر</option>{sourceOptions.map((item) => <option key={item} value={item}>{item}</option>)}</select></label></div>
+    <section className="section"><div className="toolbar"><label className="field"><span>الشهر</span><select className="search-input" value={month} onChange={(event) => setMonth(event.target.value)}>{months.map((item) => <option key={item} value={item}>{item}</option>)}</select></label><label className="field"><span>الراوند</span><select className="search-input" value={roundId} onChange={(event) => setRoundId(event.target.value)}><option value="">كل الراوندات</option><option value="pv">Private</option>{rounds.map((round) => <option key={round.id} value={round.id}>{roundName(round)}</option>)}</select></label><label className="field"><span>المصدر</span><select className="search-input" value={source} disabled={marketerLockedToInstagram} onChange={(event) => setSource(event.target.value)}>{!marketerLockedToInstagram && <option value="">كل المصادر</option>}{sourceOptions.map((item) => <option key={item} value={item}>{item}</option>)}</select></label></div>
       <div className="metric-grid"><Metric icon={Users} value={rows.length} label="إجمالي تسجيلات الشهر" /><Metric icon={UsersRound} value={groupCount} label="طلاب الجروبات" /><Metric icon={LockKeyhole} value={privateCount} label="طلاب Private" /><Metric icon={GraduationCap} value={categoryCount("new")} label="طلاب جدد" /><Metric icon={Users} value={categoryCount("old")} label="طلاب قدام" /><Metric icon={Users} value={categoryCount("returned")} label="قدام رجعوا بعد انقطاع" /></div>
       <div className="retention-grid"><div className="retention-card"><strong>{newRows.length}</strong><span>اشتراكات مصنفة جديدة</span></div><div className="retention-card"><strong>{newSubscriptionValue.toLocaleString("en-US")} ج.م</strong><span>إجمالي إيراد الاشتراكات الجديدة · حسب الفلاتر</span></div><div className="retention-card"><strong>{renewalSubscriptionValue.toLocaleString("en-US")} ج.م</strong><span>إجمالي إيراد القديم اللي جدد (تجديدات) · حسب الفلاتر</span></div></div>
     </section>
