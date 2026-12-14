@@ -378,6 +378,26 @@ export function attendanceFor(data: AcademyData, date: string, groupId: string, 
   return data.attendance.find((item) => item.date === date && item.gid === groupId && item.mid === studentId && Boolean(item.status));
 }
 
+/**
+ * attendanceFor() scans the whole (ever-growing) attendance history on every call. Hot paths that look up
+ * many students/sessions at once build this index once (O(n)) and then look up in O(1).
+ * Records keep their original order per key so lookups return exactly what attendanceFor() would.
+ */
+export type AttendanceIndex = Map<string, AttendanceRecord[]>;
+const attendanceIndexKey = (date: string, groupId: string, studentId: string) => `${date}|${groupId}|${studentId}`;
+export function buildAttendanceIndex(attendance: AttendanceRecord[]): AttendanceIndex {
+  const index: AttendanceIndex = new Map();
+  attendance.forEach((record) => {
+    const key = attendanceIndexKey(record.date, record.gid, record.mid);
+    const bucket = index.get(key);
+    if (bucket) bucket.push(record); else index.set(key, [record]);
+  });
+  return index;
+}
+export function attendanceFromIndex(index: AttendanceIndex, date: string, groupId: string, studentId: string): AttendanceRecord | undefined {
+  return index.get(attendanceIndexKey(date, groupId, studentId))?.find((item) => Boolean(item.status));
+}
+
 export function leadBucket(lead: Lead): "next" | "leads" {
   const source = normalise(lead.source_sheet);
   if (lead.bucket === "next" || source.includes("next round") || source.includes("الراوند الجاي")) return "next";
