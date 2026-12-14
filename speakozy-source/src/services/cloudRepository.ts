@@ -439,9 +439,8 @@ export class CloudRepository {
     if (import.meta.env.DEV || this.profile.role !== "owner") return 0;
     let deleted = 0;
     for (const collectionName of ["hubBackups", "finBackups"] as const) {
-      // Firestore batches cap at 500 writes; loop until the collection is empty.
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
+      // Delete in pages until the collection is empty; the page cap keeps a misbehaving delete from looping forever.
+      for (let page = 0; page < 50; page += 1) {
         const snapshot = await getDocs(query(collection(firestore, collectionName), limit(400)));
         if (snapshot.empty) break;
         await Promise.all(snapshot.docs.map((docSnapshot) => deleteDoc(doc(firestore, collectionName, docSnapshot.id))));
