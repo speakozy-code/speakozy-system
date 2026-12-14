@@ -20,6 +20,8 @@ export interface AccountRow { uid: string; email: string; name: string; role: st
 export interface CloudBackup { id: string; kind: "main" | "finance"; data: string; day: string; createdAt: number; by: string }
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+/** Must match firestore.rules: backups can only be deleted once they are older than 10 days. */
+const BACKUP_DELETE_MIN_AGE_MS = 10 * 24 * 60 * 60 * 1000;
 // Week starts Saturday (Egypt convention): Sat=0 days back, Sun=1, Mon=2 ... Fri=6.
 const weekStartIso = (date: Date): string => {
   const start = new Date(date);
@@ -434,20 +436,25 @@ export class CloudRepository {
     }
   }
 
-  /** Owner-only cleanup: permanently deletes every stored cloud backup (main + finance). Used once to shrink the project after switching to weekly backups. */
+  /**
+   * Owner-only cleanup: permanently deletes cloud backups (main + finance) older than 10 days.
+   * Matches the Firestore rule, which only lets the owner delete backups older than 10 days,
+   * so the most recent weekly backup is always kept.
+   */
   async deleteAllBackups(): Promise<number> {
     if (import.meta.env.DEV || this.profile.role !== "owner") return 0;
+    // One hour of margin so a clock difference with the server can't make a delete hit the rule's boundary.
+    const cutoff = Date.now() - BACKUP_DELETE_MIN_AGE_MS - 60 * 60 * 1000;
     let deleted = 0;
     for (const collectionName of ["hubBackups", "finBackups"] as const) {
-      // Delete in pages until the collection is empty; the page cap keeps a misbehaving delete from looping forever.
+      // Delete in pages until nothing old is left; the page cap keeps a misbehaving delete from looping forever.
       for (let page = 0; page < 50; page += 1) {
-        const snapshot = await getDocs(query(collection(firestore, collectionName), limit(400)));
+        const snapshot = await getDocs(query(collection(firestore, collectionName), where("createdAt", "<", cutoff), limit(400)));
         if (snapshot.empty) break;
         await Promise.all(snapshot.docs.map((docSnapshot) => deleteDoc(doc(firestore, collectionName, docSnapshot.id))));
         deleted += snapshot.size;
       }
     }
-    this.lastBackupAttemptDay = "";
     return deleted;
   }
 

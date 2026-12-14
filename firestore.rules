@@ -25,7 +25,7 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /hub/marketing {
-      allow read: if isOwner() || isMarketing();
+      allow read: if isOwner() || isAdmin() || isMarketing();
       allow create, update: if isOwner() || isAdmin();
       allow delete: if false;
     }
@@ -36,13 +36,13 @@ service cloud.firestore {
     match /hubBackups/{id} {
       allow read, create: if isOwner() || isAdmin();
       allow update: if false;
-      // Only the owner may clear old backups (the "مسح كل النسخ القديمة" button).
-      allow delete: if isOwner();
+      // Only the owner, and only backups older than 10 days (the newest weekly backup always stays).
+      allow delete: if isOwner() && resource.data.createdAt < request.time.toMillis() - 864000000;
     }
     match /finBackups/{id} {
       allow read, create: if isOwner();
       allow update: if false;
-      allow delete: if isOwner();
+      allow delete: if isOwner() && resource.data.createdAt < request.time.toMillis() - 864000000;
     }
     match /teachers/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isOwner() || isAdmin());
