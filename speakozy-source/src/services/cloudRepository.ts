@@ -1,10 +1,10 @@
 import { createUserWithEmailAndPassword, getAuth, signOut, type User } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { getApp, getApps, initializeApp } from "firebase/app";
+import { getApps, initializeApp } from "firebase/app";
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, where } from "firebase/firestore";
 import { EMPTY_DATA, type AcademyData, type AttendanceRecord, type Profile, type Role, type TeacherAccount } from "../domain/types";
 import { canAccessFinance, isMarketingRole } from "../domain/permissions";
-import { activeGroups, attendanceKey, isEnrolledStudent, normalise, toIsoDate } from "../domain/utils";
+import { attendanceKey, isEnrolledStudent, normalise, toIsoDate } from "../domain/utils";
 import { mergeAttendanceRecords, sameAttendanceRecord, type AttendanceDelta } from "../domain/attendance-deltas";
 import { attendanceDocumentId } from "./attendance-sync";
 import { firestore } from "./firebase";

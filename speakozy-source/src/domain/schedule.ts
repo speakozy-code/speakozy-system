@@ -64,10 +64,6 @@ export function feedbackSessionsDue(groups: AcademyGroup[], today = toIsoDate())
     });
   });
 }
-export function isCancelledOn(group: AcademyGroup, date: string): boolean {
-  return sessionsOf(group).some((session) => session.c && String(session.d ?? session.k).slice(0, 10) === date);
-}
-
 export function durationHours(group: AcademyGroup): number {
   const start = groupStartMinutes(group);
   const end = endMinutes(group);
@@ -219,7 +215,6 @@ export function rescheduleGroupPreservingAttendance(previousGroup: AcademyGroup,
     const markedDate = [...recordedDates].find((date) => sessionMatchesDate(session, date));
     return markedDate ? { ...session, k: markedDate, d: markedDate } : { ...session };
   });
-  const cancelledDates = new Set(cancelled.map(sessionDate));
   const activeRecordedDates = [...recordedDates].filter((date) => !cancelled.some((session) => sessionMatchesDate(session, date)));
   const preserved: Session[] = activeRecordedDates.map((date) => {
     const existing = source.find((session) => !session.c && sessionMatchesDate(session, date));

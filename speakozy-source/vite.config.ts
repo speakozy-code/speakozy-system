@@ -6,12 +6,6 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
-  server: {
-    allowedHosts: [
-      "3000-i4bdpdg5df0xn2scsecy0-324fbadc.sg2.manus.computer",
-      ".sg2.manus.computer"
-    ]
-  },
   build: {
     rollupOptions: {
       input: {
