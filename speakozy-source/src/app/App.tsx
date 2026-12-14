@@ -2606,13 +2606,17 @@ function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { 
       // the cell starts at this hour and grows while something else starts inside it, so nothing gets hidden under a long block
       let endHour = hour + 1;
       let starts: AcademyGroup[] = []; let extraStarts: typeof extras = [];
-      for (;;) {
+      // The table ends at midnight, so the cell can't grow past hour 24. Capping `next` *before* comparing
+      // matters: a group running past midnight (e.g. 11 PM – 1 AM) ends at "hour 25", and comparing the
+      // uncapped 25 against the capped 24 used to loop forever and freeze the whole page (the Teachers tab).
+      // The hour-count guard is a second safety net: the cell can only grow 24 times at most.
+      for (let guard = 0; guard < 24; guard += 1) {
         starts = dayGroups.filter((group) => Math.floor(groupStart(group) / 60) >= hour && Math.floor(groupStart(group) / 60) < endHour);
         extraStarts = dayExtras.filter((slot) => Math.floor(slotStart(slot) / 60) >= hour && Math.floor(slotStart(slot) / 60) < endHour);
         if (!starts.length && !extraStarts.length) break;
-        const next = Math.max(endHour, ...starts.map((group) => Math.ceil(groupEnd(group) / 60)), ...extraStarts.map((slot) => Math.ceil(slotEnd(slot) / 60)));
-        if (next === endHour) break;
-        endHour = Math.min(24, next);
+        const next = Math.min(24, Math.max(endHour, ...starts.map((group) => Math.ceil(groupEnd(group) / 60)), ...extraStarts.map((slot) => Math.ceil(slotEnd(slot) / 60))));
+        if (!(next > endHour)) break;
+        endHour = next;
       }
       if (!starts.length && !extraStarts.length) return <td key={day.d} />;
       const rowSpan = Math.max(1, Math.min(24 - hour, endHour - hour));
