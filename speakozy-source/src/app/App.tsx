@@ -7,7 +7,7 @@ import {
 import { useAcademy } from "./useAcademy";
 import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, Lead, Profile, RenewalReminderMilestone, Role, Session, Student, StudentDestinationTab, StudentKind, TeacherAccount, WorkScript, WorkScriptKind } from "../domain/types";
 import { canAccessFinance, canAccessMarketingAnalytics, canSeeStudentPayments, isMarketingRole } from "../domain/permissions";
-import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupStartMinutes, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
+import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, attendanceFromIndex, buildAttendanceIndex, type AttendanceIndex, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupStartMinutes, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
 import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightActiveSessions, feedbackSessionsDue, generateSessions, monthTeacherHours, plannedGroupEndDate, rescheduleGroupPreservingAttendance, rescheduleSession, restoreSession, scheduledSessionsOnDate, sessionsOf, teacherScheduleConflicts, teacherSessionsForMonth, weeklyScheduledHours } from "../domain/schedule";
 import { addTeacherExtraSlot, extraSlotClashes, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
@@ -314,7 +314,8 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
     });
   }
   const notFinished = active.filter((group) => { const end = plannedGroupEndDate(group); return !end || end >= today; });
-  notFinished.flatMap((group) => activeStudentsOf(data, group.id).map((student) => ({ group, student, ...absenceInfo(data, group, student, today) })))
+  const attendanceIndex = buildAttendanceIndex(data.attendance);
+  notFinished.flatMap((group) => activeStudentsOf(data, group.id).map((student) => ({ group, student, ...absenceInfo(attendanceIndex, group, student, today) })))
     .forEach(({ group, student, absent, held }) => {
       if (recent(student)) return;
       const milestone = absent >= 4 ? "4" : absent >= 2 ? "2" : undefined;
@@ -577,7 +578,7 @@ function AppShell() {
     </aside>
     <main className="page">
       {(profile.role === "owner" || profile.role === "admin") && ["groups", "private", "next", "leads"].includes(tab) && <StudentCodeTransfer key={tab} data={data} commit={academy.commit} />}
-       {tab === "home" && !isMarketingRole(profile.role) && <HomeView data={data} profile={profile} onTab={chooseTab} onOpenGroup={openTeacherGroup} onOpenNotice={openNoticeCard} commit={academy.commit} />}
+       {tab === "home" && !isMarketingRole(profile.role) && <HomeView data={data} profile={profile} notices={notices} onTab={chooseTab} onOpenGroup={openTeacherGroup} onOpenNotice={openNoticeCard} commit={academy.commit} />}
       {tab === "report" && <ReportView data={data} profile={profile} onOpenAttendance={openAttendance} />}
       {tab === "groups" && profile.role !== "teacher" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate={false} selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
       {tab === "private" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
@@ -791,30 +792,30 @@ function scheduledOnDate(group: AcademyGroup, date: string): boolean {
 
 const ABSENCE_LIMIT = 3;
 
-function absenceInfo(data: AcademyData, group: AcademyGroup, student: Student, upTo: string): { held: number; absent: number } {
+function absenceInfo(index: AttendanceIndex, group: AcademyGroup, student: Student, upTo: string): { held: number; absent: number } {
   const heldSessions = sessionsOf(group).filter((session) => !session.c && String(session.d ?? session.k).slice(0, 10) <= upTo);
-  return { held: heldSessions.length, absent: heldSessions.filter((session) => attendanceFor(data, String(session.k ?? session.d).slice(0, 10), group.id, student.id)?.status === "absent").length };
+  return { held: heldSessions.length, absent: heldSessions.filter((session) => attendanceFromIndex(index, String(session.k ?? session.d).slice(0, 10), group.id, student.id)?.status === "absent").length };
 }
 
-function absenceRisks(data: AcademyData, groups: AcademyGroup[], upTo: string) {
-  return groups.flatMap((group) => activeStudentsOf(data, group.id).map((student) => ({ group, student, ...absenceInfo(data, group, student, upTo) })))
+function absenceRisks(data: AcademyData, groups: AcademyGroup[], upTo: string, index: AttendanceIndex = buildAttendanceIndex(data.attendance)) {
+  return groups.flatMap((group) => activeStudentsOf(data, group.id).map((student) => ({ group, student, ...absenceInfo(index, group, student, upTo) })))
     .filter((row) => row.absent >= ABSENCE_LIMIT)
     .sort((a, b) => b.absent - a.absent || a.student.n?.localeCompare(b.student.n ?? "", "ar") || 0);
 }
 
-function HomeView(props: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+function HomeView(props: { data: AcademyData; profile: Profile; notices: AppNotice[]; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
   // Admins get a minimal home (today's summary + notifications); the owner and teachers keep the full dashboard.
   return props.profile.role === "admin" ? <AdminHomeView {...props} /> : <FullHomeView {...props} />;
 }
-function AdminHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+function AdminHomeView({ data, profile, notices, onTab, onOpenGroup, onOpenNotice }: { data: AcademyData; profile: Profile; notices: AppNotice[]; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
   // The home page is deliberately minimal: only today's summary (with the groups running today) and the operating notifications.
-  const dueNotices = deriveNotices(data, profile.role, profile.teacherName);
+  // `notices` is already computed once (and memoized) by the caller — reusing it here avoids recomputing it from scratch on every render.
   return <><PageHead title={profile.role === "teacher" ? "لوحة المدرس" : "لوحة التشغيل"} description={profile.role === "teacher" ? "جلسات اليوم وحضور الطلاب المسندين إليك." : "ملخص اليوم والجروبات الشغالة اليوم والتنبيهات."} />
-    <section className="section"><div className="section-head"><div><h2>ملخص اليوم</h2><p>{formatDate(toIsoDate(), true)}</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("report")}>التقرير اليومي</button></div><TodaySummary data={data} profile={profile} onTab={onTab} /></section>
-    {profile.role !== "teacher" && <SmartRenewalPanel data={data} notices={dueNotices} onTab={onTab} onOpenGroup={onOpenGroup} onOpenNotice={onOpenNotice} />}
+    <section className="section"><div className="section-head"><div><h2>ملخص اليوم</h2><p>{formatDate(toIsoDate(), true)}</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("report")}>التقرير اليومي</button></div><TodaySummary data={data} profile={profile} onTab={onTab} notices={notices} /></section>
+    {profile.role !== "teacher" && <SmartRenewalPanel data={data} notices={notices} onTab={onTab} onOpenGroup={onOpenGroup} onOpenNotice={onOpenNotice} />}
   </>;
 }
-function FullHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice, commit }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
+function FullHomeView({ data, profile, notices, onTab, onOpenGroup, onOpenNotice, commit }: { data: AcademyData; profile: Profile; notices: AppNotice[]; onTab: (tab: Tab) => void; onOpenGroup: (group: AcademyGroup) => void; onOpenNotice: (notice: AppNotice) => void; commit: Commit }) {
   const operationalGroups = activeGroups(data).filter((group) => {
     const endDate = plannedGroupEndDate(group);
     return !endDate || endDate >= toIsoDate();
@@ -829,7 +830,6 @@ function FullHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice, commit 
   const oldNotRenewing = oldCustomers.filter((student) => student.ren === 2).length;
   const month = monthKey();
   const pending = activeStudents.filter((student) => student.pay === 2).length;
-  const dueNotices = deriveNotices(data, profile.role, profile.teacherName);
   const rounds = live(data.r).filter((round) => isRoundActive(data, round.id));
   const classificationRounds = live(data.r);
   const [classificationRoundId, setClassificationRoundId] = useState("");
@@ -848,7 +848,7 @@ function FullHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice, commit 
       {profile.role !== "teacher" && <Metric icon={ArchiveRestore} value={renewals} label="طلاب هيجددوا" />}
       {profile.role === "owner" && <Metric icon={DollarSign} value={`${incomeForMonth(data, month).toLocaleString("en-US")} ج.م`} label="إيرادات الشهر" />}
       {profile.role === "owner" && <Metric icon={Bell} value={pending} label="مدفوعات جزئية" />}
-      {profile.role !== "teacher" && <Metric icon={BellRing} value={dueNotices.length} label="متابعات تحتاج إجراء" />}
+      {profile.role !== "teacher" && <Metric icon={BellRing} value={notices.length} label="متابعات تحتاج إجراء" />}
     </div>
     {profile.role !== "teacher" && <section className="section round-classification"><div className="section-head"><div><h2>تجديد العملاء القدام</h2><p>يشمل الجروبات والـPrivate النشطة، ولا يغيّر مقام الريتينشن.</p></div></div><div className="round-classification__stats"><span><b>{oldRenewed}</b> قدام جددوا</span><span><b>{oldNotRenewing}</b> قدام مش هيجددوا</span></div></section>}
     {profile.role !== "teacher" && <section className="section round-classification">
@@ -876,11 +876,11 @@ function FullHomeView({ data, profile, onTab, onOpenGroup, onOpenNotice, commit 
       </div>
       <div className="entity-card__meta">{roundSources.size ? [...roundSources].map(([source, count]) => <span className="tag tag--muted" key={source}>{source}: {count}</span>) : <span className="tag tag--muted">لا توجد بيانات مصادر في هذه الراوند</span>}</div>
     </section>}
-    {profile.role !== "teacher" && <><SmartRenewalPanel data={data} notices={dueNotices} onTab={onTab} onOpenGroup={onOpenGroup} onOpenNotice={onOpenNotice} /><LeadFollowupPanel data={data} onTab={onTab} /><GroupOccupancyPanel data={data} onTab={onTab} /></>}
+    {profile.role !== "teacher" && <><SmartRenewalPanel data={data} notices={notices} onTab={onTab} onOpenGroup={onOpenGroup} onOpenNotice={onOpenNotice} /><LeadFollowupPanel data={data} onTab={onTab} /><GroupOccupancyPanel data={data} onTab={onTab} /></>}
     {(profile.role === "owner" || profile.role === "admin") && <><DataQualityPanel data={data} onTab={onTab} onOpenGroup={onOpenGroup} commit={commit} /><TeacherConflictsPanel data={data} onOpenGroup={onOpenGroup} /></>}
     {profile.role !== "teacher" && <section className="section"><div className="section-head"><div><h2>الراوندات النشطة</h2><p>عدد الطلاب والمتابعات في كل راوند نشط، مع فصل الـPrivate.</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("groups")}>إدارة الجروبات</button></div><div className="round-card-list">{rounds.map((round) => { const roundGroups = groups.filter((group) => !group.p && group.r === round.id); const groupIds = new Set(roundGroups.map((group) => group.id)); const roundStudents = live(data.m).filter((student) => isEnrolledStudent(student) && groupIds.has(student.g)); const decided = roundStudents.filter((student) => student.ren === 1 || student.ren === 2).length; return <button className="round-card" key={round.id} onClick={() => onTab("groups")}><div className="round-card__top"><strong>{roundName(round)}</strong><span className="tag">{roundGroups.length} جروب</span></div><div className="round-card__stats"><span><b>{roundStudents.length}</b> طالب</span><span><b>{roundStudents.filter((student) => student.ren === 1).length}</b> هيجددوا</span><span><b>{roundStudents.filter((student) => student.ren === 2).length}</b> مش هيجددوا</span></div><div className="progress-track"><span style={{ width: roundStudents.length ? `${Math.round(decided / roundStudents.length * 100)}%` : "0%" }} /></div></button>; })}{!rounds.length && <div className="empty">لا توجد راوندات نشطة.</div>}</div></section>}
     <div className="split"><section className="section"><div className="section-head"><div><h2>إجراءات سريعة</h2><p>افتح الصفحات الأكثر استخدامًا.</p></div></div><div className="card-list"><QuickAction icon={UsersRound} title="إدارة الجروبات والطلاب" description="أضف جروبًا أو طالبًا، وراجع المواعيد والمدفوعات." onClick={() => onTab("groups")} /><QuickAction icon={ListChecks} title="الحضور والغياب" description="اختر الجروب وسجّل حاضرًا أو غائبًا أو اترك الخانة بلا علامة." onClick={() => onTab("attendance")} /><QuickAction icon={GraduationCap} title="تصنيفات الليدز" description="تابع العملاء وتحديد المستوى من قائمة الليدز." onClick={() => onTab("leads")} /></div></section>
-      <section className="section"><div className="section-head"><div><h2>ملخص اليوم</h2><p>{formatDate(toIsoDate(), true)}</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("report")}>التقرير اليومي</button></div><TodaySummary data={data} profile={profile} onTab={onTab} /></section></div>
+      <section className="section"><div className="section-head"><div><h2>ملخص اليوم</h2><p>{formatDate(toIsoDate(), true)}</p></div><button className="btn btn--ghost btn--small" onClick={() => onTab("report")}>التقرير اليومي</button></div><TodaySummary data={data} profile={profile} onTab={onTab} notices={notices} /></section></div>
     {profile.role !== "teacher" && <FormerStudentsPanel data={data} commit={commit} former={formerStudents(data)} />}
   </>;
 }
@@ -966,15 +966,18 @@ function GroupOccupancyPanel({ data, onTab }: { data: AcademyData; onTab: (tab: 
 }
 function QuickAction({ icon: Icon, title, description, onClick }: { icon: typeof Users; title: string; description: string; onClick: () => void }) { return <button className="entity-card" onClick={onClick}><div className="entity-card__top"><div><h3>{title}</h3><p>{description}</p></div><Icon color="#0ea474" size={20} /></div></button>; }
 
-function TodaySummary({ data, profile, onTab }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void }) {
+function TodaySummary({ data, profile, onTab, notices }: { data: AcademyData; profile: Profile; onTab: (tab: Tab) => void; notices: AppNotice[] }) {
   const date = toIsoDate();
+  // Looking up every student's attendance record with a linear scan over the whole (ever-growing)
+  // attendance history is what made this panel slower every month. Index just today's records once.
+  const attendanceIndex = useMemo(() => buildAttendanceIndex(data.attendance), [data.attendance]);
   const groups = activeGroups(data).filter((group) =>
     !isTeacherNameArchived(data, group.tc) && (profile.role !== "teacher" || normalise(group.tc) === normalise(profile.teacherName)) && scheduledOnDate(group, date)
   );
-  const rows = groups.flatMap((group) => studentsOf(data, group.id).map((student) => ({ group, student, record: attendanceFor(data, date, group.id, student.id) })));
+  const rows = groups.flatMap((group) => studentsOf(data, group.id).map((student) => ({ group, student, record: attendanceFromIndex(attendanceIndex, date, group.id, student.id) })));
   const missing = rows.filter((row) => !row.record || !["present", "absent"].includes(String(row.record.status))).length;
   const absent = rows.filter((row) => row.record?.status === "absent").length;
-  const due = deriveNotices(data, profile.role, profile.teacherName).filter((notice) => notice.kind !== "round").length;
+  const due = notices.filter((notice) => notice.kind !== "round").length;
   return <div className="stack">
     <div className="today-summary-grid">
       <button className="today-stat" onClick={() => onTab("report")}><strong>{groups.length}</strong><span>جلسات اليوم</span></button>
@@ -984,7 +987,7 @@ function TodaySummary({ data, profile, onTab }: { data: AcademyData; profile: Pr
     <div className="entity-card"><div className="entity-card__top"><div><h3>{due} متابعة مستحقة</h3><p>ليدز وطلاب يحتاجون إلى تواصل.</p></div><BellRing color="#0ea474" size={19} /></div></div>
     {groups.map((group) => {
       const roster = activeStudentsOf(data, group.id).filter((student) => !isListedInFormerCustomers(student, data));
-      const unfinished = roster.filter((student) => !attendanceFor(data, date, group.id, student.id)?.status).length;
+      const unfinished = roster.filter((student) => !attendanceFromIndex(attendanceIndex, date, group.id, student.id)?.status).length;
       const title = group.p ? privateStudentLabel(group, data) : groupLabel(group);
       return <button className="entity-card today-group" key={group.id} onClick={() => onTab("attendance")}>
         <span className="group-choice__colour" style={{ background: colourForGroup(group) }} />
@@ -1003,14 +1006,15 @@ function FormerStudentsPanel({ data, commit, former }: { data: AcademyData; comm
 
 function ReportView({ data, profile, onOpenAttendance }: { data: AcademyData; profile: Profile; onOpenAttendance: (id?: string) => void }) {
   const [date, setDate] = useState(toIsoDate());
+  const attendanceIndex = useMemo(() => buildAttendanceIndex(data.attendance), [data.attendance]);
   const operationalGroups = activeGroups(data).filter((group) => !isTeacherNameArchived(data, group.tc));
   const groupScope = operationalGroups.filter((group) => !group.p && (profile.role !== "teacher" || normalise(group.tc) === normalise(profile.teacherName)));
   const groups = groupScope.filter((group) => scheduledOnDate(group, date));
-  const rows = groups.flatMap((group) => studentsOf(data, group.id).map((student) => ({ group, student, record: attendanceFor(data, date, group.id, student.id) })));
+  const rows = groups.flatMap((group) => studentsOf(data, group.id).map((student) => ({ group, student, record: attendanceFromIndex(attendanceIndex, date, group.id, student.id) })));
   const absent = rows.filter((row) => row.record?.status === "absent").length;
   const present = rows.filter((row) => row.record?.status === "present").length;
   const missing = rows.filter((row) => !row.record || !["present", "absent"].includes(String(row.record.status))).length;
-  const risks = absenceRisks(data, groupScope, date);
+  const risks = absenceRisks(data, groupScope, date, attendanceIndex);
   const allAssignedGroups = operationalGroups.filter((group) => profile.role !== "teacher" || normalise(group.tc) === normalise(profile.teacherName));
   const dailySessions = allAssignedGroups.flatMap((group) => {
     const explicit = sessionColumns(group, data).filter((session) => String(session.d ?? session.k).slice(0, 10) === date);
@@ -1022,7 +1026,7 @@ function ReportView({ data, profile, onOpenAttendance }: { data: AcademyData; pr
     <div className="metric-grid"><Metric icon={CalendarDays} value={groups.length} label="جلسات اليوم" /><Metric icon={Check} value={present} label="حاضر" /><Metric icon={X} value={absent} label="غائب" /><Metric icon={ClipboardCheck} value={missing} label="خانات بلا علامة" /><Metric icon={BellRing} value={risks.length} label={`في خطر (${ABSENCE_LIMIT}+ غياب)`} /></div>
     <section className="section risk-section"><div className="section-head"><div><h2>طلاب في خطر الغياب</h2><p>من غابوا {ABSENCE_LIMIT} جلسات أو أكثر منذ بداية الجروب حتى {formatDate(date)}.</p></div><span className="tag tag--danger">{risks.length} طالب</span></div>{risks.length ? <div className="card-list">{risks.map(({ group, student, absent: absenceCount, held }) => <div className="entity-card" key={`${group.id}:${student.id}`}><div className="entity-card__top"><div><h3>{student.n || "طالب بدون اسم"}</h3><p>{groupLabel(group)} · حضر/لديه {held} جلسة</p></div><span className="tag tag--danger">غاب {absenceCount} من {held}</span></div><div className="entity-card__actions">{student.ph && <button className="btn btn--ghost btn--small" onClick={() => safeCopy(student.ph ?? "")}>نسخ الرقم</button>}<button className="btn btn--ghost btn--small" onClick={() => onOpenAttendance(group.id)}>جدول الغياب</button></div></div>)}</div> : <div className="empty">لا يوجد طالب وصل إلى حد الغياب الحالي.</div>}</section>
     <section className="section"><div className="section-head"><div><h2>الجروبات المجدولة</h2><p>القائمة المعتادة للجروبات والغياب كما هي؛ تفاصيل كل جلسات اليوم تضاف في الجدول التالي.</p></div></div><div className="card-list">{groups.map((group) => { const groupRows = rows.filter((row) => row.group.id === group.id); const noMark = groupRows.filter((row) => !row.record?.status); const absentees = groupRows.filter((row) => row.record?.status === "absent"); return <div className="entity-card" key={group.id}><div className="entity-card__top"><div><span className="tag tag--muted">جروب</span><h3>{groupLabel(group)}</h3><p>{groupRows.length} طالب · {noMark.length} بلا علامة · {absentees.length} غائب</p></div><button className="btn btn--ghost btn--small" onClick={() => onOpenAttendance(group.id)}>جدول الغياب</button></div>{absentees.length > 0 && <div className="notice-row"><strong>غياب يحتاج متابعة</strong><div className="card-list">{absentees.map(({ student }) => <div className="entity-card__actions" key={student.id}><span>{student.n || "طالب بدون اسم"}</span>{student.ph && <button className="btn btn--ghost btn--small" onClick={() => safeCopy(student.ph ?? "")}>نسخ الرقم</button>}</div>)}</div></div>}</div>; })}{!groups.length && <div className="empty">لا توجد جلسات جروبات في التاريخ المحدد.</div>}</div></section>
-    <section className="section daily-sessions-section"><div className="section-head"><div><h2>كل جلسات المدرسين والجروبات والـPrivate</h2><p>إضافة على التقرير المعتاد: كل جلسة في {formatDate(date, true)} مع المدرس والوقت، بما فيها الجلسات الملغاة.</p></div><span className="tag tag--muted">{dailySessions.length} جلسة</span></div>{dailySessions.length ? <div className="teacher-sessions-wrap daily-sessions-wrap"><table className="daily-sessions-table"><thead><tr><th>الوقت</th><th>المدرس</th><th>النوع</th><th>الجروب / الطالب</th><th>عدد الطلاب</th><th>الحالة والحضور</th><th></th></tr></thead><tbody>{dailySessions.map(({ group, session, cancelled }, index) => { const roster = activeStudentsOf(data, group.id).filter((student) => !isListedInFormerCustomers(student, data)); const presentCount = roster.filter((student) => attendanceFor(data, date, group.id, student.id)?.status === "present").length; const absentCount = roster.filter((student) => attendanceFor(data, date, group.id, student.id)?.status === "absent").length; const title = group.p ? privateStudentLabel(group, data) : [roundName(data.r.find((round) => round.id === group.r)), group.lv].filter(Boolean).join(" · "); return <tr key={`${group.id}:${String(session.d ?? session.k)}:${index}`} className={cancelled ? "teacher-session-cancelled" : ""}><td>{groupTime(group) || "—"}</td><td>{group.tc || "—"}</td><td>{group.p ? "Private" : "جروب"}</td><td className="daily-session-name">{title || "بدون اسم"}</td><td>{group.p ? "1" : roster.length}</td><td>{cancelled ? <span className="tag tag--danger">ملغاة</span> : <span>{presentCount} حاضر · {absentCount} غائب</span>}</td><td><button className="btn btn--ghost btn--small" onClick={() => onOpenAttendance(group.id)}>الحضور</button></td></tr>; })}</tbody></table></div> : <div className="empty">لا توجد جلسات مسجلة لهذا التاريخ.</div>}</section>
+    <section className="section daily-sessions-section"><div className="section-head"><div><h2>كل جلسات المدرسين والجروبات والـPrivate</h2><p>إضافة على التقرير المعتاد: كل جلسة في {formatDate(date, true)} مع المدرس والوقت، بما فيها الجلسات الملغاة.</p></div><span className="tag tag--muted">{dailySessions.length} جلسة</span></div>{dailySessions.length ? <div className="teacher-sessions-wrap daily-sessions-wrap"><table className="daily-sessions-table"><thead><tr><th>الوقت</th><th>المدرس</th><th>النوع</th><th>الجروب / الطالب</th><th>عدد الطلاب</th><th>الحالة والحضور</th><th></th></tr></thead><tbody>{dailySessions.map(({ group, session, cancelled }, index) => { const roster = activeStudentsOf(data, group.id).filter((student) => !isListedInFormerCustomers(student, data)); const presentCount = roster.filter((student) => attendanceFromIndex(attendanceIndex, date, group.id, student.id)?.status === "present").length; const absentCount = roster.filter((student) => attendanceFromIndex(attendanceIndex, date, group.id, student.id)?.status === "absent").length; const title = group.p ? privateStudentLabel(group, data) : [roundName(data.r.find((round) => round.id === group.r)), group.lv].filter(Boolean).join(" · "); return <tr key={`${group.id}:${String(session.d ?? session.k)}:${index}`} className={cancelled ? "teacher-session-cancelled" : ""}><td>{groupTime(group) || "—"}</td><td>{group.tc || "—"}</td><td>{group.p ? "Private" : "جروب"}</td><td className="daily-session-name">{title || "بدون اسم"}</td><td>{group.p ? "1" : roster.length}</td><td>{cancelled ? <span className="tag tag--danger">ملغاة</span> : <span>{presentCount} حاضر · {absentCount} غائب</span>}</td><td><button className="btn btn--ghost btn--small" onClick={() => onOpenAttendance(group.id)}>الحضور</button></td></tr>; })}</tbody></table></div> : <div className="empty">لا توجد جلسات مسجلة لهذا التاريخ.</div>}</section>
   </>;
 }
 
@@ -2408,6 +2412,7 @@ function AttendanceMatrix({ group, data, profile, commit, setAttendance }: { gro
     if (board.firstElementChild) observer?.observe(board.firstElementChild);
     return () => { board.removeEventListener("scroll", update); observer?.disconnect(); };
   }, [group.id, sessions.length, roster.length]);
+  const attendanceIndex = useMemo(() => buildAttendanceIndex(data.attendance), [data.attendance]);
   const changeAttendance = (session: Session, student: Student, status: AttendanceStatus) => {
     const date = String(session.k ?? session.d ?? "").slice(0, 10);
     const current = attendanceFor(data, date, group.id, student.id)?.status ?? "";
@@ -2429,7 +2434,7 @@ function AttendanceMatrix({ group, data, profile, commit, setAttendance }: { gro
     })}</tr></thead>
       <tbody>{roster.map((student, index) => <tr key={student.id}><th className="sticky-col student-sticky"><span className="student-table-name">{index + 1}. {student.n || "بدون اسم"}</span>{student.lv && <small>{student.lv}</small>}</th>{sessions.map((session, sessionIndex) => {
         const date = String(session.k ?? session.d ?? "").slice(0, 10);
-        const status = attendanceFor(data, date, group.id, student.id)?.status ?? "";
+        const status = attendanceFromIndex(attendanceIndex, date, group.id, student.id)?.status ?? "";
         return <td key={`${student.id}-${sessionIndex}`} className={session.c ? "cancelled-session" : ""}>{session.c ? <span className="cancelled-session-label">ملغاة</span> : <div className="attendance-marks"><button className={`attendance-mark present ${status === "present" ? "selected" : ""}`} aria-label={`حاضر: ${student.n || "الطالب"}`} aria-pressed={status === "present"} onClick={() => changeAttendance(session, student, "present")}>✔</button><button className={`attendance-mark absent ${status === "absent" ? "selected" : ""}`} aria-label={`غائب: ${student.n || "الطالب"}`} aria-pressed={status === "absent"} onClick={() => changeAttendance(session, student, "absent")}>✘</button></div>}</td>;
       })}</tr>)}</tbody>
     </table></div>

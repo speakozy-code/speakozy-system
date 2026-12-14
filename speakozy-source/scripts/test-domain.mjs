@@ -48,7 +48,7 @@ try {
   }
 
   const require = createRequire(import.meta.url);
-  const { toIsoDate, privateGroupCanAccept, canAddStudentToGroup, copyStudentForGroup, attendanceKey, attendanceFor, activeAttendanceRecords, activeGroups, archiveTeacher, canAssignTeacher, currentStudentCounts, deleteTeacher, ensureStudentCodes, expenseForMonth, formerStudents, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, LEVELS, LEVEL_COUNTS, matchesStudentCode, normalizeStudentCode, nonArchivedGroups, runningGroups, removeStudentAttendance, restoreTeacher, saveTeacherWeeklyHours, studentKind, studentKindLabel, studentSourceLabel, studentsInNonArchivedGroups, studentsInRound, teacherNames, totalCurrentStudents, uniquePhoneNumbers } = require(join(tempRoot, "domain/utils.js"));
+  const { buildAttendanceIndex, attendanceFromIndex, toIsoDate, privateGroupCanAccept, canAddStudentToGroup, copyStudentForGroup, attendanceKey, attendanceFor, activeAttendanceRecords, activeGroups, archiveTeacher, canAssignTeacher, currentStudentCounts, deleteTeacher, ensureStudentCodes, expenseForMonth, formerStudents, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, LEVELS, LEVEL_COUNTS, matchesStudentCode, normalizeStudentCode, nonArchivedGroups, runningGroups, removeStudentAttendance, restoreTeacher, saveTeacherWeeklyHours, studentKind, studentKindLabel, studentSourceLabel, studentsInNonArchivedGroups, studentsInRound, teacherNames, totalCurrentStudents, uniquePhoneNumbers } = require(join(tempRoot, "domain/utils.js"));
   const { retentionByMonth } = require(join(tempRoot, "domain/retention.js"));
   const { planDuplicateCleanup, applyDuplicateCleanup, undoDuplicateCleanup, cleanupBatches } = require(join(tempRoot, "domain/duplicate-cleanup.js"));
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
@@ -62,6 +62,19 @@ try {
   const { dataQualityIssues } = require(join(tempRoot, "domain/data-quality.js"));
   const { AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS, AUTOMATIC_STUDENT_FOLLOWUP_INTERVAL_MS, isAutomaticFollowupDue } = require(join(tempRoot, "domain/followup.js"));
   const followupStart = 1_800_000_000_000;
+  {
+    const sample = { attendance: [
+      { date: "2026-01-01", gid: "g1", mid: "m1", status: "" },
+      { date: "2026-01-01", gid: "g1", mid: "m1", status: "absent" },
+      { date: "2026-01-01", gid: "g1", mid: "m1", status: "present" },
+      { date: "2026-01-02", gid: "g1", mid: "m1", status: "present" },
+      { date: "2026-01-01", gid: "g2", mid: "m1", status: "" }
+    ] };
+    const index = buildAttendanceIndex(sample.attendance);
+    for (const [date, gid, mid] of [["2026-01-01", "g1", "m1"], ["2026-01-02", "g1", "m1"], ["2026-01-01", "g2", "m1"], ["2026-01-03", "g1", "m1"]]) {
+      assert.equal(attendanceFromIndex(index, date, gid, mid), attendanceFor(sample, date, gid, mid), `attendance index matches attendanceFor for ${date}/${gid}/${mid}`);
+    }
+  }
   assert.equal(AUTOMATIC_STUDENT_FOLLOWUP_INTERVAL_MS, 14 * 24 * 60 * 60 * 1000, "student automatic follow-up interval is two weeks");
   assert.equal(AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS, 7 * 24 * 60 * 60 * 1000, "lead automatic follow-up remains weekly");
   assert.equal(isAutomaticFollowupDue(followupStart, "", followupStart + 13 * 24 * 60 * 60 * 1000, "2026-12-01", AUTOMATIC_STUDENT_FOLLOWUP_INTERVAL_MS), false, "student follow-up does not repeat before fourteen days");
