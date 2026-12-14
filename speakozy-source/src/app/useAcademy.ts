@@ -187,6 +187,36 @@ export function useAcademy() {
     } catch { /* history remains available for this session */ }
   }, []);
 
+  // Writing the whole local cache + the undo/redo history (up to 50 full snapshots each)
+  // to localStorage is expensive (repeated JSON.stringify of the entire dataset). Doing it
+  // synchronously on every single edit (every click, every field change) is what was freezing
+  // the page as the data grew. We still keep the in-memory undo/redo stacks fully up to date
+  // immediately (so undo/redo always works), we only defer the localStorage writes themselves.
+  const deferredPersistTimer = useRef<number | null>(null);
+  const deferredPersistValue = useRef<AcademyData | null>(null);
+  const deferredHistoryDirty = useRef(false);
+  const flushDeferredPersist = useCallback(() => {
+    if (deferredPersistTimer.current !== null) { window.clearTimeout(deferredPersistTimer.current); deferredPersistTimer.current = null; }
+    if (deferredPersistValue.current) { persistLocal(deferredPersistValue.current); deferredPersistValue.current = null; }
+    if (deferredHistoryDirty.current) { persistHistory(); deferredHistoryDirty.current = false; }
+  }, [persistLocal, persistHistory]);
+  const scheduleDeferredPersist = useCallback((value: AcademyData, markHistoryDirty: boolean) => {
+    deferredPersistValue.current = value;
+    if (markHistoryDirty) deferredHistoryDirty.current = true;
+    if (deferredPersistTimer.current !== null) return;
+    deferredPersistTimer.current = window.setTimeout(() => { deferredPersistTimer.current = null; flushDeferredPersist(); }, 400);
+  }, [flushDeferredPersist]);
+  useEffect(() => {
+    const flush = () => flushDeferredPersist();
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", flush);
+      flushDeferredPersist();
+    };
+  }, [flushDeferredPersist]);
+
   const enqueueSave = useCallback((value: AcademyData) => {
     if (import.meta.env.DEV) {
       setToast({ text: "معاينة تجريبية: التعديل محلي فقط ولم يتم الاتصال بـ Firebase.", tone: "info" });
@@ -211,26 +241,27 @@ export function useAcademy() {
 
   const commit = useCallback((mutate: (draft: AcademyData) => void, message?: string) => {
     const prior = JSON.stringify(currentData.current);
-    const next = clone(currentData.current);
+    const next = JSON.parse(prior) as AcademyData; // reuse the serialized snapshot instead of stringifying the same data twice
     mutate(next);
     pruneOrphanAttendance(next);
     ensureStudentCodes(next);
     if (!canAccessFinance(profile?.role)) next.finance = [];
     const current = JSON.stringify(next);
     if (prior === current) return;
+    let historyDirty = false;
     if (historyReady.current && prior !== current) {
       undoStack.current.push(prior);
       if (undoStack.current.length > 50) undoStack.current.shift();
       redoStack.current = [];
-      persistHistory();
+      historyDirty = true;
     }
     repository.current?.recordAttendanceIntent(currentData.current.attendance, next.attendance);
     currentData.current = next;
     setData(next);
-    persistLocal(next);
+    scheduleDeferredPersist(next, historyDirty);
     if (message) setToast({ text: message, tone: "success" });
     enqueueSave(next);
-  }, [enqueueSave, persistHistory, persistLocal, profile]);
+  }, [enqueueSave, scheduleDeferredPersist, profile]);
 
   const restoreHistory = useCallback((direction: "undo" | "redo") => {
     const source = direction === "undo" ? undoStack.current : redoStack.current;
@@ -240,20 +271,19 @@ export function useAcademy() {
     try {
       target.push(JSON.stringify(currentData.current));
       if (target.length > 50) target.shift();
-      const next = clone(JSON.parse(snapshot) as AcademyData);
+      const next = JSON.parse(snapshot) as AcademyData; // snapshot is already a fresh, independent deep copy
       if (!canAccessFinance(profile?.role)) next.finance = [];
       repository.current?.recordAttendanceIntent(currentData.current.attendance, next.attendance);
       currentData.current = next;
       setData(next);
-      persistLocal(next);
-      persistHistory();
+      scheduleDeferredPersist(next, true);
       enqueueSave(next);
       setToast({ text: direction === "undo" ? "تم التراجع عن آخر إجراء." : "تمت إعادة الإجراء." , tone: "success" });
     } catch (restoreError) {
       console.error("Speakozy history restore failed", restoreError);
       setToast({ text: "تعذر استعادة هذا التغيير.", tone: "error" });
     }
-  }, [enqueueSave, persistHistory, persistLocal, profile]);
+  }, [enqueueSave, scheduleDeferredPersist, profile]);
   const undo = useCallback(() => restoreHistory("undo"), [restoreHistory]);
   const redo = useCallback(() => restoreHistory("redo"), [restoreHistory]);
 
@@ -455,12 +485,12 @@ export function useAcademy() {
           const safeNext = canAccessFinance(profile?.role) ? next : { ...next, finance: [] };
           currentData.current = safeNext;
           setData(safeNext);
-          persistLocal(safeNext);
+          scheduleDeferredPersist(safeNext, false);
         }
       } catch (pollError) { console.warn("Speakozy poll failed", pollError); }
     }, profile?.role === "teacher" ? 15000 : 20000);
     return () => window.clearInterval(timer);
-  }, [phase, profile?.role, persistLocal]);
+  }, [phase, profile?.role, scheduleDeferredPersist]);
 
   useEffect(() => {
     if (import.meta.env.DEV || phase !== "ready" || !profile || !["owner", "admin"].includes(profile.role)) return undefined;

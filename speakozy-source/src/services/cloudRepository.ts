@@ -188,7 +188,9 @@ export class CloudRepository {
       const projectionSnapshot = await getDoc(doc(firestore, "hub", "marketing"));
       if (!projectionSnapshot.exists()) throw new Error("إحصائيات التسويق لم تُجهز بعد من حساب المالك.");
       this.profile = { uid: this.user.uid, email: this.user.email ?? "", role: userDocument.role, teacherName: "" };
-      const data = parseData((projectionSnapshot.data() as HubDocument).d);
+      const projectionDocument = projectionSnapshot.data() as HubDocument;
+      this.lastMain = Number(projectionDocument.updatedAt ?? 0);
+      const data = parseData(projectionDocument.d);
       data.finance = [];
       this.baseData = clone(data);
       return { profile: this.profile, data };
@@ -334,11 +336,14 @@ export class CloudRepository {
   async refresh(current: AcademyData): Promise<AcademyData | null> {
     if (isMarketingRole(this.profile.role)) {
       const snapshot = await getDoc(doc(firestore, "hub", "marketing"));
-      const value = (snapshot.data() as HubDocument | undefined)?.d;
-      if (!value) return null;
-      const next = parseData(value);
+      const marketingDocument = snapshot.data() as HubDocument | undefined;
+      if (!marketingDocument?.d) return null;
+      const updatedAt = Number(marketingDocument.updatedAt ?? 0);
+      if (updatedAt === this.lastMain) return null;
+      this.lastMain = updatedAt;
+      const next = parseData(marketingDocument.d);
       next.finance = [];
-      return JSON.stringify(next) !== JSON.stringify(current) ? next : null;
+      return next;
     }
     if (this.profile.role === "teacher") {
       const teacherSnapshot = await getDoc(doc(firestore, "teachers", this.user.uid));
