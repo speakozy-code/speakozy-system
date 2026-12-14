@@ -52,3 +52,14 @@ jobs:
           projectId: speakozy-94075
           target: main
           channelId: live
+
+      # The project's default address (speakozy-94075.web.app) used to serve the old system, which writes the
+      # same database as the new one. It now only serves a page that sends everyone to speakozy.web.app.
+      - name: Deploy retired-address redirect to Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: "${{ secrets.GITHUB_TOKEN }}"
+          firebaseServiceAccount: "${{ secrets.FIREBASE_SERVICE_ACCOUNT_SPEAKOZY_94075 }}"
+          projectId: speakozy-94075
+          target: legacy
+          channelId: live
