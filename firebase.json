@@ -1,27 +1,53 @@
 {
-  "hosting": {
-    "target": "main",
-    "public": "public",
-    "ignore": [
-      "**/*.backup*",
-      "**/*.bak*",
-      "**/*.before-*",
-      "**/.*",
-      "**/node_modules/**",
-      "firebase.json"
-    ],
-    "headers": [
-      {
-        "source": "**/*.@(html|js)",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          }
-        ]
-      }
-    ]
-  },
+  "hosting": [
+    {
+      "target": "main",
+      "public": "public",
+      "ignore": [
+        "**/*.backup*",
+        "**/*.bak*",
+        "**/*.before-*",
+        "**/.*",
+        "**/node_modules/**",
+        "firebase.json"
+      ],
+      "headers": [
+        {
+          "source": "**/*.@(html|js)",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "target": "legacy",
+      "public": "legacy-redirect",
+      "ignore": [
+        "**/.*"
+      ],
+      "rewrites": [
+        {
+          "source": "**",
+          "destination": "/index.html"
+        }
+      ],
+      "headers": [
+        {
+          "source": "**",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache, no-store, must-revalidate"
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "firestore": {
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
