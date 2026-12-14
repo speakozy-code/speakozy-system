@@ -67,6 +67,12 @@ export function useAcademy() {
   const loadAttempt = useRef(0);
   const teacherUnsubscribe = useRef<(() => void) | null>(null);
   const attendanceUnsubscribe = useRef<(() => void) | null>(null);
+  const attendanceFlushTimer = useRef<number | null>(null);
+  const attendanceBuffer = useRef<import("../domain/attendance-deltas").AttendanceDelta[]>([]);
+  const clearAttendanceFlush = useCallback(() => {
+    if (attendanceFlushTimer.current !== null) { window.clearTimeout(attendanceFlushTimer.current); attendanceFlushTimer.current = null; }
+    attendanceBuffer.current = [];
+  }, []);
   const currentData = useRef(data);
   const saveQueue = useRef(Promise.resolve());
   const undoStack = useRef<string[]>([]);
@@ -95,6 +101,7 @@ export function useAcademy() {
     teacherUnsubscribe.current = null;
     attendanceUnsubscribe.current?.();
     attendanceUnsubscribe.current = null;
+    clearAttendanceFlush();
     setBackups([]);
     setBackupsLoaded(false);
     setBackupsLoading(false);
@@ -133,14 +140,22 @@ export function useAcademy() {
         teacherUnsubscribe.current?.();
         teacherUnsubscribe.current = repo.watchTeacherAccounts(() => currentData.current, setTeacherAccounts);
         attendanceUnsubscribe.current?.();
+        clearAttendanceFlush();
         attendanceUnsubscribe.current = repo.watchAttendance((changes) => {
-          const current = currentData.current;
-          const attendance = applyAttendanceDeltas(current.attendance, changes);
-          if (attendance === current.attendance) return;
-          const next = { ...current, attendance };
-          currentData.current = next;
-          setData(next);
-          persistLocal(next);
+          attendanceBuffer.current.push(...changes);
+          if (attendanceFlushTimer.current !== null) return;
+          attendanceFlushTimer.current = window.setTimeout(() => {
+            attendanceFlushTimer.current = null;
+            const pending = attendanceBuffer.current.splice(0);
+            if (!pending.length) return;
+            const current = currentData.current;
+            const attendance = applyAttendanceDeltas(current.attendance, pending);
+            if (attendance === current.attendance) return;
+            const next = { ...current, attendance };
+            currentData.current = next;
+            setData(next);
+            persistLocal(next);
+          }, 1500);
         });
         historyReady.current = true;
         setPhase("ready");
@@ -157,7 +172,7 @@ export function useAcademy() {
     repository.current = null;
     setError(readableLoadError(lastError));
     setPhase("error");
-  }, [persistLocal]);
+  }, [persistLocal, clearAttendanceFlush]);
 
   const retryConnection = useCallback(() => {
     const user = auth.currentUser;
@@ -381,6 +396,7 @@ export function useAcademy() {
         teacherUnsubscribe.current = null;
         attendanceUnsubscribe.current?.();
         attendanceUnsubscribe.current = null;
+        clearAttendanceFlush();
         setTeacherAccounts([]);
         setBackups([]);
         setBackupsLoaded(false);
@@ -398,6 +414,7 @@ export function useAcademy() {
         teacherUnsubscribe.current = null;
         attendanceUnsubscribe.current?.();
         attendanceUnsubscribe.current = null;
+        clearAttendanceFlush();
         setError("استغرق تحميل بيانات النظام أكثر من دقيقة. أعد المحاولة، وإذا استمر الخطأ أرسل هذه الرسالة للدعم.");
         setPhase("error");
       }, DATA_LOAD_TIMEOUT_MS);
@@ -418,8 +435,9 @@ export function useAcademy() {
       teacherUnsubscribe.current = null;
       attendanceUnsubscribe.current?.();
       attendanceUnsubscribe.current = null;
+      clearAttendanceFlush();
     };
-  }, [loadUser]);
+  }, [loadUser, clearAttendanceFlush]);
 
   useEffect(() => {
     if (import.meta.env.DEV || phase !== "error" || !isTransientConnectionError(error)) return undefined;
