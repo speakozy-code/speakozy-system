@@ -20,6 +20,12 @@ export interface AccountRow { uid: string; email: string; name: string; role: st
 export interface CloudBackup { id: string; kind: "main" | "finance"; data: string; day: string; createdAt: number; by: string }
 
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+// Week starts Saturday (Egypt convention): Sat=0 days back, Sun=1, Mon=2 ... Fri=6.
+const weekStartIso = (date: Date): string => {
+  const start = new Date(date);
+  start.setDate(start.getDate() - ((start.getDay() + 1) % 7));
+  return toIsoDate(start);
+};
 const toData = (raw?: Partial<AcademyData>): AcademyData => ({
   ...clone(EMPTY_DATA),
   ...(raw ?? {}),
@@ -408,7 +414,7 @@ export class CloudRepository {
 
   private async ensureDailyBackups(data: AcademyData): Promise<void> {
     if (import.meta.env.DEV || this.profile.role === "teacher") return;
-    const day = toIsoDate();
+    const day = weekStartIso(new Date());
     if (this.lastBackupAttemptDay === day) return;
     this.lastBackupAttemptDay = day;
     try {
@@ -424,8 +430,26 @@ export class CloudRepository {
       }
     } catch (error) {
       this.lastBackupAttemptDay = "";
-      console.warn("Daily backup skipped; original application data remains unchanged", error);
+      console.warn("Weekly backup skipped; original application data remains unchanged", error);
     }
+  }
+
+  /** Owner-only cleanup: permanently deletes every stored cloud backup (main + finance). Used once to shrink the project after switching to weekly backups. */
+  async deleteAllBackups(): Promise<number> {
+    if (import.meta.env.DEV || this.profile.role !== "owner") return 0;
+    let deleted = 0;
+    for (const collectionName of ["hubBackups", "finBackups"] as const) {
+      // Firestore batches cap at 500 writes; loop until the collection is empty.
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const snapshot = await getDocs(query(collection(firestore, collectionName), limit(400)));
+        if (snapshot.empty) break;
+        await Promise.all(snapshot.docs.map((docSnapshot) => deleteDoc(doc(firestore, collectionName, docSnapshot.id))));
+        deleted += snapshot.size;
+      }
+    }
+    this.lastBackupAttemptDay = "";
+    return deleted;
   }
 
   async save(data: AcademyData): Promise<"saved" | "preview"> {
