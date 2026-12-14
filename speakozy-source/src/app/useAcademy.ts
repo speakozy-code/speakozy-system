@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from "firebase/auth";
 import { enableNetwork } from "firebase/firestore";
 import { auth, firestore } from "../services/firebase";
-import { CloudRepository, mergeRemote, requestAccount, type AccountRow, type CloudBackup, type PendingAccount } from "../services/cloudRepository";
+import { CloudRepository, requestAccount, type AccountRow, type CloudBackup, type PendingAccount } from "../services/cloudRepository";
 import { EMPTY_DATA, type AcademyData, type AttendanceStatus, type Profile, type TeacherAccount } from "../domain/types";
 import { canAccessFinance, isMarketingRole } from "../domain/permissions";
-import { attendanceKey, deleteTeacher, ensureStudentCodes, pruneOrphanAttendance } from "../domain/utils";
+import { deleteTeacher, ensureStudentCodes, pruneOrphanAttendance } from "../domain/utils";
 import { applyAttendanceDeltas } from "../domain/attendance-deltas";
 import { addAutomaticFormerCustomerCopies } from "../domain/automatic-former-copies";
 import { previewData } from "../domain/demo";
@@ -505,7 +505,11 @@ export function useAcademy() {
   useEffect(() => {
     if (import.meta.env.DEV || phase !== "ready" || !profile || !["owner", "admin"].includes(profile.role)) return undefined;
     const syncFormerCustomers = () => {
-      const next = clone(currentData.current);
+      // Dry run first on a shallow copy (the helper only appends to `m`), so the minute-by-minute
+      // check doesn't deep-copy all academy data when there is nothing to add — which is almost always.
+      const current = currentData.current;
+      if (!addAutomaticFormerCustomerCopies({ ...current, m: [...current.m] })) return;
+      const next = clone(current);
       const added = addAutomaticFormerCustomerCopies(next);
       if (!added) return;
       ensureStudentCodes(next);

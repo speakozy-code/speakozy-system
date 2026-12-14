@@ -2,12 +2,12 @@ import { memo, type ElementType, type FormEvent, useCallback, useDeferredValue, 
 import {
   ArchiveRestore, ArrowUp, BarChart3, Bell, BellRing, BookOpenCheck, CalendarDays, Check, ChevronDown,
   ClipboardCheck, Copy, DollarSign, FileDown, GraduationCap, LayoutDashboard, ListChecks,
-  LockKeyhole, LogOut, Menu, MessageSquare, Plus, Redo2, Search, Settings, ShieldCheck, Trash2, Undo2, Users, UsersRound, X
+  LockKeyhole, LogOut, Menu, MessageSquare, Plus, Redo2, Search, ShieldCheck, Trash2, Undo2, Users, UsersRound, X
 } from "lucide-react";
 import { useAcademy } from "./useAcademy";
 import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, Lead, Profile, RenewalReminderMilestone, Role, Session, Student, StudentDestinationTab, StudentKind, TeacherAccount, WorkScript, WorkScriptKind } from "../domain/types";
 import { canAccessFinance, canAccessMarketingAnalytics, canSeeStudentPayments, isMarketingRole } from "../domain/permissions";
-import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, attendanceFromIndex, buildAttendanceIndex, type AttendanceIndex, canAddStudentToGroup, canAssignTeacher, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupStartMinutes, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
+import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, attendanceFromIndex, buildAttendanceIndex, type AttendanceIndex, canAddStudentToGroup, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupStartMinutes, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
 import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightActiveSessions, feedbackSessionsDue, generateSessions, monthTeacherHours, plannedGroupEndDate, rescheduleGroupPreservingAttendance, rescheduleSession, restoreSession, scheduledSessionsOnDate, sessionsOf, teacherScheduleConflicts, teacherSessionsForMonth, weeklyScheduledHours } from "../domain/schedule";
 import { addTeacherExtraSlot, extraSlotClashes, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
@@ -16,7 +16,7 @@ import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEn
 import { retentionByMonth } from "../domain/retention";
 import { dataQualityIssues } from "../domain/data-quality";
 import { applyDuplicateCleanup, cleanupBatches, planDuplicateCleanup, REASON_LABELS, undoDuplicateCleanup } from "../domain/duplicate-cleanup";
-import { AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS, AUTOMATIC_STUDENT_FOLLOWUP_INTERVAL_MS, isAutomaticFollowupDue } from "../domain/followup";
+import { AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS, isAutomaticFollowupDue } from "../domain/followup";
 import type { AccountRow, CloudBackup, PendingAccount } from "../services/cloudRepository";
 
 type Tab = "home" | "report" | "groups" | "private" | "next" | "leads" | "attendance" | "teachers" | "finance" | "retention" | "security" | "marketing" | "scripts";
@@ -194,10 +194,6 @@ function followupDueEverySevenDays(item: { fu?: number; lu?: number; followupDon
   return isAutomaticFollowupDue(followupTouchTime(item), dueDate, now.getTime(), today, AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS);
 }
 
-function followupDueEveryFourteenDays(item: { fu?: number; lu?: number; followupDoneAt?: number; ts?: number; formerAt?: number; fh?: unknown[] }, dueDate: string, now: Date, today: string): boolean {
-  return isAutomaticFollowupDue(followupTouchTime(item), dueDate, now.getTime(), today, AUTOMATIC_STUDENT_FOLLOWUP_INTERVAL_MS);
-}
-
 function matchingLevel(value: unknown): string {
   return normalise(value).replace(/[\s._-]/g, "");
 }
@@ -316,7 +312,7 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
   const notFinished = active.filter((group) => { const end = plannedGroupEndDate(group); return !end || end >= today; });
   const attendanceIndex = buildAttendanceIndex(data.attendance);
   notFinished.flatMap((group) => activeStudentsOf(data, group.id).map((student) => ({ group, student, ...absenceInfo(attendanceIndex, group, student, today) })))
-    .forEach(({ group, student, absent, held }) => {
+    .forEach(({ group, student, absent }) => {
       if (recent(student)) return;
       const milestone = absent >= 4 ? "4" : absent >= 2 ? "2" : undefined;
       if (!milestone || student.absenceFollowups?.[milestone]) return;
@@ -607,12 +603,10 @@ function StudentCodeTransfer({ data, commit }: { data: AcademyData; commit: Comm
   const [selectedRecordKey, setSelectedRecordKey] = useState("");
   const [feedback, setFeedback] = useState<{ text: string; error: boolean } | null>(null);
   const needle = identifier.trim().toLocaleUpperCase();
-  const phoneNeedle = personPhone(identifier);
   const matches = (record: PersonRecord & { studentCode?: string }) => {
     if (!needle) return false;
     if (matchesStudentCode(studentCodeFor(record), identifier)) return true;
     if (isStudentCodeQuery(identifier)) return false;
-    const phone = personPhone(record.ph);
     return phoneMatches(record.ph, identifier);
   };
   const matchedLeads = live(data.l).filter(matches).sort((a, b) => Number(b.ts ?? 0) - Number(a.ts ?? 0));
@@ -1001,7 +995,7 @@ function TodaySummary({ data, profile, onTab, notices }: { data: AcademyData; pr
 
 function FormerStudentsPanel({ data, commit, former }: { data: AcademyData; commit: Commit; former: { student: Student; group: AcademyGroup }[] }) {
   const [expanded, setExpanded] = useState(false);
-  return <section className="section"><div className="section-head"><div><h2>طلاب سابقون يحتاجون متابعة</h2><p>طلاب جروبات منتهية أو موقوفة، ولا يوجد لهم قيد حالي بنفس الرقم.</p></div><button className="btn btn--ghost btn--small" onClick={() => setExpanded((value) => !value)}>{expanded ? "إخفاء" : `عرض ${former.length}`}</button></div>{expanded && <div className="card-list">{former.slice(0, 30).map(({ student, group }, index) => <div className="entity-card" key={student.id}><div className="entity-card__top"><div><h3>{student.n || "طالب بدون اسم"}</h3><p>{group.p ? "Private" : roundName(data.r.find((round) => round.id === group.r))} · {displayGroupLabel(group, data)}{group.e ? ` · انتهى ${formatDate(group.e)}` : ""}</p><div className="entity-card__meta"><span className="tag tag--muted">{studentKindLabel(studentKind(student))}</span><span className="tag tag--muted">المصدر: {studentSourceLabel(student)}</span></div></div><span className="tag tag--warning">متابعة قديمة</span></div>{student.ph && <div className="entity-card__actions"><button className="btn btn--ghost btn--small" onClick={() => safeCopy(student.ph ?? "")}>نسخ الرقم</button></div>}<FollowupControls record={student} data={data} onSave={(date, note) => commit((draft) => { const target = draft.m.find((item) => item.id === student.id); if (target) saveFollowup(target, date, note); }, "تم حفظ متابعة الطالب السابق.")} /></div>)}{!former.length && <div className="empty">لا توجد طلاب سابقون مستحقون للمتابعة حاليًا.</div>}</div>}</section>;
+  return <section className="section"><div className="section-head"><div><h2>طلاب سابقون يحتاجون متابعة</h2><p>طلاب جروبات منتهية أو موقوفة، ولا يوجد لهم قيد حالي بنفس الرقم.</p></div><button className="btn btn--ghost btn--small" onClick={() => setExpanded((value) => !value)}>{expanded ? "إخفاء" : `عرض ${former.length}`}</button></div>{expanded && <div className="card-list">{former.slice(0, 30).map(({ student, group }) => <div className="entity-card" key={student.id}><div className="entity-card__top"><div><h3>{student.n || "طالب بدون اسم"}</h3><p>{group.p ? "Private" : roundName(data.r.find((round) => round.id === group.r))} · {displayGroupLabel(group, data)}{group.e ? ` · انتهى ${formatDate(group.e)}` : ""}</p><div className="entity-card__meta"><span className="tag tag--muted">{studentKindLabel(studentKind(student))}</span><span className="tag tag--muted">المصدر: {studentSourceLabel(student)}</span></div></div><span className="tag tag--warning">متابعة قديمة</span></div>{student.ph && <div className="entity-card__actions"><button className="btn btn--ghost btn--small" onClick={() => safeCopy(student.ph ?? "")}>نسخ الرقم</button></div>}<FollowupControls record={student} data={data} onSave={(date, note) => commit((draft) => { const target = draft.m.find((item) => item.id === student.id); if (target) saveFollowup(target, date, note); }, "تم حفظ متابعة الطالب السابق.")} /></div>)}{!former.length && <div className="empty">لا توجد طلاب سابقون مستحقون للمتابعة حاليًا.</div>}</div>}</section>;
 }
 
 function ReportView({ data, profile, onOpenAttendance }: { data: AcademyData; profile: Profile; onOpenAttendance: (id?: string) => void }) {
@@ -1275,42 +1269,6 @@ function GroupAccordion({ group, data, profile, teacherAccounts, open, onOpen, o
   </div></details>;
 }
 
-function CopyRenewers({ group, students, data, teacherAccounts, commit }: { group: AcademyGroup; students: Student[]; data: AcademyData; teacherAccounts: TeacherAccount[]; commit: Commit }) {
-  const [targetRound, setTargetRound] = useState("");
-  const rounds = live(data.r).filter((round) => !round.pl && round.id !== group.r);
-  const renewers = students.filter((student) => student.ren === 1 || Boolean(student.pre && Number(student.pp) > 0));
-  if (group.p && !renewers.length) return null;
-  if (!group.p && !rounds.length) return null;
-  const copy = () => {
-    if (!renewers.length) return;
-    if (!canAssignTeacher(data, group.tc ?? "", teacherAccounts)) {
-      window.alert("المدرس المسند لهذا الجروب موقوف أو غير موجود في قائمة التعيين. عدّل الجروب واختر مدرسًا نشطًا قبل نسخ الطلاب للراوند الجديد.");
-      return;
-    }
-    if (group.p) {
-      if (!window.confirm(`إنشاء ${renewers.length} جروب Private منفصل، طالب واحد في كل جروب؟`)) return;
-      commit((draft) => {
-        renewers.forEach((student) => {
-          const nextGroup: AcademyGroup = { id: uid(), r: "pv", p: 1, lv: student.n || group.lv, d: group.d, t1: group.t1, t2: group.t2, tc: group.tc, s: toIsoDate(), e: undefined, ss: null, c: Array.isArray(group.c) ? [...group.c] : [] };
-          nextGroup.ss = generateSessions(nextGroup);
-          nextGroup.e = String(nextGroup.ss.at(-1)?.d ?? "");
-          draft.g.push(nextGroup);
-          { const id = uid(); draft.m.push({ id, profileId: student.profileId || student.id, studentCode: student.studentCode || studentCodeFor(student), enrollmentType: "private", g: nextGroup.id, r: "pv", n: student.n, ph: student.ph, lv: student.lv, kind: studentKind(student) === "new" ? "old" : studentKind(student), subscriptionClass: "renewal", source: student.source ?? "", subscriptionSource: student.subscriptionSource || student.source || "", sourceOther: student.sourceOther ?? "", nw: 0, pay: student.pay ?? 0, amount: student.amount ?? 0, lvPaid: student.lvPaid ?? 1, pn: student.pn ?? "", nt: student.nt ?? "", ren: 0, pre: student.pre, pp: student.pp }); }
-        });
-      }, "تم إنشاء جروبات Private منفصلة، طالب واحد لكل جروب.");
-      return;
-    }
-    const roundId = targetRound || rounds[0].id;
-    if (!window.confirm(`نسخ ${renewers.length} طالب ممن سيجددون إلى جروب جديد في الراوند المختار؟`)) return;
-    commit((draft) => {
-      const nextGroup: AcademyGroup = { id: uid(), r: roundId, p: 0, lv: group.lv, d: group.d, t1: group.t1, t2: group.t2, tc: group.tc, s: "", e: "", ss: null, c: Array.isArray(group.c) ? [...group.c] : [] };
-      draft.g.push(nextGroup);
-      renewers.forEach((student) => { const id = uid(); draft.m.push({ id, profileId: student.profileId || student.id, studentCode: student.studentCode || studentCodeFor(student), enrollmentType: "group", g: nextGroup.id, r: roundId, n: student.n, ph: student.ph, lv: student.lv, kind: studentKind(student) === "new" ? "old" : studentKind(student), subscriptionClass: "renewal", source: student.source ?? "", subscriptionSource: student.subscriptionSource || student.source || "", sourceOther: student.sourceOther ?? "", nw: 0, pay: student.pay ?? 0, amount: student.amount ?? 0, lvPaid: student.lvPaid ?? 1, pn: student.pn ?? "", nt: student.nt ?? "", ren: 0, pre: student.pre, pp: student.pp }); });
-      draft.cur = roundId;
-    }, "تم نسخ الطلاب المحتمل تجديدهم إلى جروب جديد.");
-  };
-  return <div className="toolbar copy-renewers">{!group.p && <select value={targetRound || rounds[0].id} onChange={(event) => setTargetRound(event.target.value)}>{rounds.map((round) => <option key={round.id} value={round.id}>{roundName(round)}</option>)}</select>}{(!group.p || renewers.length > 0) && <button className="btn btn--ghost btn--small" disabled={!renewers.length} onClick={copy}>{group.p ? `إنشاء جروبات Private (${renewers.length})` : `نسخ اللي هيجددوا (${renewers.length}) للراوند الجاي`}</button>}</div>;
-}
 function EditableGroup({ group, student, data, teacherAccounts, commit, onClose }: { group: AcademyGroup; student?: Student; data: AcademyData; teacherAccounts: TeacherAccount[]; commit: Commit; onClose: () => void }) {
   const [draft, setDraft] = useState({ lv: group.lv ?? "", d: group.d ?? "", tc: group.tc ?? "", t1: group.t1 ?? "", t2: group.t2 ?? "", s: group.s ?? "", e: group.e ?? "", capacity: group.capacity ? String(group.capacity) : "" });
   const [studentDraft, setStudentDraft] = useState({ n: student?.n ?? group.lv ?? "", ph: student?.ph ?? "", lv: student?.lv ?? "", nt: student?.nt ?? "", kind: student ? studentKind(student) : "new" as StudentKind, source: student?.source ?? "", sourceOther: student?.sourceOther ?? "" });
@@ -1401,7 +1359,6 @@ function AddStudent({ group, data, canEditPayment, commit }: { group: AcademyGro
   const [message, setMessage] = useState("");
   const loadByCode = () => {
     const query = lookup.trim().toLocaleUpperCase();
-    const digits = personPhone(lookup);
     if (!query) { setMessage("اكتب كود العميل أو جزءًا من رقم الهاتف."); return; }
     const records: Array<Student | Lead> = [...live(data.m), ...live(data.l)];
     const candidates = records.filter((record) => matchesStudentCode(studentCodeFor(record), lookup)
@@ -1744,7 +1701,6 @@ function ArchivedPrivateRecords({ data, commit }: { data: AcademyData; commit: C
 }
 function PrivateStudentEntry({ group, data, profile, teacherAccounts, toneOffset = 0, commit }: { group: AcademyGroup; data: AcademyData; profile: Profile; teacherAccounts: TeacherAccount[]; toneOffset?: number; commit: Commit }) {
   const roster = activeStudentsOf(data, group.id);
-  const movedRecords = live(data.m).filter((student) => student.g === group.id && !isEnrolledStudent(student));
   const visibleRoster = roster;
   const [editingGroup, setEditingGroup] = useState(false);
   const archivePrivate = (studentName: string) => {
@@ -1945,7 +1901,6 @@ function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next"
   const [levelFilter, setLevelFilter] = useState("");
   const levelOk = (value?: string) => !levelFilter || (levelFilter === "none" ? !levelKey(value) : levelKey(value) === levelKey(levelFilter));
   const title = bucket === "next" ? "عملاء الراوند الجاي" : "الليدز";
-  const queryDigits = personPhone(query);
   const matchesCustomerQuery = (name: string, phone: string, extra = "", code = "") => `${name} ${phone} ${extra}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())
     || Boolean(!isStudentCodeQuery(query) && phoneMatches(phone, query))
     || matchesStudentCode(code, query);
@@ -3133,11 +3088,9 @@ function SearchOverlay({ data, profile, onClose, onGroup, onStudent, onLead }: {
   const canFilterPayments = canSeeStudentPayments(profile.role);
   const canFilterRenewals = profile.role !== "teacher";
   const matchesText = (value: string) => !text || value.toLocaleLowerCase().includes(text);
-  const phoneQuery = personPhone(text);
   const matchesPersonText = (name: string, phone: string, extra = "") => matchesText(`${name} ${phone} ${extra}`)
     || Boolean(!isStudentCodeQuery(text) && phoneMatches(phone, text));
   const studentsForGroup = (group: AcademyGroup) => live(data.m).filter((student) => student.g === group.id);
-  const acceptsStudentType = (group: AcademyGroup) => !kindFilter || kindFilter === (group.p ? "private" : "group");
   const acceptsRosterFilters = (group: AcademyGroup) => {
     const roster = studentsForGroup(group);
     return (!sourceFilter || roster.some((student) => student.source === sourceFilter))

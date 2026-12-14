@@ -35,11 +35,14 @@ service cloud.firestore {
     }
     match /hubBackups/{id} {
       allow read, create: if isOwner() || isAdmin();
-      allow update, delete: if false;
+      allow update: if false;
+      // Only the owner may clear old backups (the "مسح كل النسخ القديمة" button).
+      allow delete: if isOwner();
     }
     match /finBackups/{id} {
       allow read, create: if isOwner();
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isOwner();
     }
     match /teachers/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isOwner() || isAdmin());
