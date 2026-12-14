@@ -687,6 +687,18 @@ try {
     addTeacherExtraSlot(clashData, "Ahmed", { id: "x1", day: sunday, from: "21:00", to: "21:30", label: "تحديد مستوى" });
     assert.equal(extraSlotClashes(clashData, "Ahmed", sunday, "21:15", "22:00", "2026-01-01").length, 1, "a slot over an added slot is refused");
   }
+  {
+    // a slot with a date applies on that date only; an older slot without one repeats weekly
+    const dated = { r: [], g: [], m: [], l: [], attendance: [], teacherHours: [] };
+    addTeacherExtraSlot(dated, "Ahmed", { id: "d1", day: 6, date: "2026-01-03", from: "13:00", to: "14:00", label: "تحديد مستوى" });
+    const busyOn = (today, day) => teacherWeek(dated, "Ahmed", today).find((d) => d.day === day).busy.length;
+    assert.equal(busyOn("2026-01-01", 6), 1, "a dated slot shows on its own date");
+    assert.equal(busyOn("2026-01-04", 6), 0, "a dated slot does not repeat the next week");
+    assert.equal(extraSlotClashes(dated, "Ahmed", 6, "13:30", "14:30", "2026-01-01", "2026-01-03").length, 1, "same date clashes");
+    assert.equal(extraSlotClashes(dated, "Ahmed", 6, "13:30", "14:30", "2026-01-01", "2026-01-10").length, 0, "another Saturday is free");
+    addTeacherExtraSlot(dated, "Ahmed", { id: "w1", day: 2, from: "15:00", to: "16:00" });
+    assert.equal(busyOn("2026-01-01", 2), 1, "an older slot without a date still repeats weekly");
+  }
   console.log("All domain tests passed: schedules, two-week student reminders, weekly lead reminders, no-renewal cohort continuity, former-customer copies, archive boundaries, capacity, finance roles, and attendance snapshot merge/conflict handling.");
 } finally {
   rmSync(tempRoot, { recursive: true, force: true });

@@ -9,7 +9,7 @@ import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, Lead, Prof
 import { canAccessFinance, canAccessMarketingAnalytics, canSeeStudentPayments, isMarketingRole } from "../domain/permissions";
 import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, attendanceFromIndex, buildAttendanceIndex, type AttendanceIndex, canAddStudentToGroup, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupStartMinutes, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
 import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightActiveSessions, feedbackSessionsDue, generateSessions, monthTeacherHours, plannedGroupEndDate, rescheduleGroupPreservingAttendance, rescheduleSession, restoreSession, scheduledSessionsOnDate, sessionsOf, teacherScheduleConflicts, teacherSessionsForMonth, weeklyScheduledHours } from "../domain/schedule";
-import { addTeacherExtraSlot, extraSlotClashes, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
+import { addTeacherExtraSlot, extraSlotClashes, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, slotAppliesOn, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
 import { studentJourney } from "../domain/student-journey";
 import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord } from "../domain/customer-stage";
@@ -320,9 +320,8 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
     });
   // Teachers get a notice for the personal slots owner/admin put in their table, on that weekday.
   if (role === "teacher") {
-    const weekday = now.getDay();
     const seen = seenSlotKeys();
-    teacherExtraSlots(data, teacherName ?? "").filter((slot) => Number(slot.day) === weekday && !seen.includes(`${slot.id}|${today}`)).forEach((slot) => {
+    teacherExtraSlots(data, teacherName ?? "").filter((slot) => slotAppliesOn(slot, today) && !seen.includes(`${slot.id}|${today}`)).forEach((slot) => {
       notices.push({ id: `slot-${slot.id}-${today}`, kind: "slot", title: `عندك النهارده: ${slot.label || "ميعاد"}`, description: `${formatTime(slot.from)} – ${formatTime(slot.to)}`, slotId: slot.id, slotDate: today, slotTeacher: teacherName });
     });
   }
@@ -2544,26 +2543,31 @@ function TeachersView({ data, profile, commit, teacherAccounts, onDeleteTeacher,
   </>;
 }
 function ExtraSlotForm({ data, teacher, commit }: { data: AcademyData; teacher: string; commit: Commit }) {
-  const [day, setDay] = useState("6");
+  const todayIso = toIsoDate();
+  const [date, setDate] = useState(todayIso);
   const [from, setFrom] = useState("17:00");
   const [to, setTo] = useState("18:00");
   const [label, setLabel] = useState("");
   const [error, setError] = useState("");
   const add = () => {
     const end = to === "00:00" ? "24:00" : to;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { setError("اختار التاريخ الأول."); return; }
+    if (date < todayIso) { setError("التاريخ لازم يكون النهارده أو بعده."); return; }
     if (!from || !to || end <= from) { setError("النهاية لازم تكون بعد البداية."); return; }
-    const clashes = extraSlotClashes(data, teacher, Number(day), from, to);
+    const [y, m, d] = date.split("-").map(Number);
+    const day = new Date(y, m - 1, d).getDay();
+    const clashes = extraSlotClashes(data, teacher, day, from, to, todayIso, date);
     if (clashes.length) {
       const what = clashes.map((block) => `${block.groupId.startsWith("extra-") ? block.label : block.isPrivate ? block.label : `جروب ${block.label}`} (${formatTime(minutesToTime(block.from))} – ${formatTime(minutesToTime(block.to))})`).join("، ");
       setError(`مش هينفع: المدرس عنده بالفعل في الوقت ده ${what}. اختار وقت تاني.`);
       return;
     }
     setError("");
-    commit((draft) => addTeacherExtraSlot(draft, teacher, { id: uid(), day: Number(day), from, to, label: label.trim() }), "تمت إضافة الميعاد لجدول المدرس.");
+    commit((draft) => addTeacherExtraSlot(draft, teacher, { id: uid(), day, date, from, to, label: label.trim() }), "تمت إضافة الميعاد لجدول المدرس.");
     setLabel("");
   };
   return <div className="extra-slot-form">
-    <div className="field"><label>اليوم</label><select value={day} onChange={(event) => setDay(event.target.value)}>{WEEKDAYS.map((item) => <option key={item.d} value={item.d}>{item.n}</option>)}</select></div>
+    <div className="field"><label>التاريخ</label><input type="date" value={date} min={todayIso} onChange={(event) => setDate(event.target.value)} /></div>
     <div className="field"><label>من</label><input type="time" value={from} onChange={(event) => setFrom(event.target.value)} /></div>
     <div className="field"><label>إلى</label><input type="time" value={to} onChange={(event) => setTo(event.target.value)} /></div>
     <div className="field"><label>الوصف (اختياري)</label><input value={label} placeholder="مثلًا: مقابلة، تحضير، اجتماع" onChange={(event) => setLabel(event.target.value)} /></div>
@@ -2589,7 +2593,7 @@ const groupRunsOn = (group: AcademyGroup, date: string) => {
   return (!/^\d{4}-\d{2}-\d{2}$/.test(start) || start <= date) && (!end || end >= date);
 };
 
-function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { groups: AcademyGroup[]; data: AcademyData; onOpenGroup: (group: AcademyGroup) => void; extras?: { id: string; day: number; from: string; to: string; label?: string }[]; onRemoveExtra?: (id: string) => void }) {
+function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { groups: AcademyGroup[]; data: AcademyData; onOpenGroup: (group: AcademyGroup) => void; extras?: { id: string; day: number; from: string; to: string; label?: string; date?: string }[]; onRemoveExtra?: (id: string) => void }) {
   const slots = Array.from({ length: 16 }, (_, index) => index + 8);
   const occupied: Record<number, Record<number, boolean>> = {};
   WEEKDAYS.forEach((day) => { occupied[day.d] = {}; });
@@ -2602,7 +2606,7 @@ function Timetable({ groups, data, onOpenGroup, extras = [], onRemoveExtra }: { 
       const slotStart = (slot: { from: string }) => { const [h, m] = slot.from.split(":").map(Number); return h * 60 + (m || 0); };
       const slotEnd = (slot: { to: string }) => { const [h, m] = (slot.to === "00:00" ? "24:00" : slot.to).split(":").map(Number); return h * 60 + (m || 0); };
       const dayGroups = groups.filter((group) => groupDays(group).includes(day.d) && groupStart(group) >= 0 && groupRunsOn(group, timetableDayDate(day.d)));
-      const dayExtras = extras.filter((slot) => Number(slot.day) === day.d);
+      const dayExtras = extras.filter((slot) => slotAppliesOn(slot, timetableDayDate(day.d)));
       // the cell starts at this hour and grows while something else starts inside it, so nothing gets hidden under a long block
       let endHour = hour + 1;
       let starts: AcademyGroup[] = []; let extraStarts: typeof extras = [];

@@ -165,7 +165,7 @@ export interface TeacherHours {
   /** Working days by weekday number (0=Sunday..6=Saturday) with the hours the teacher works. Absent = not configured. */
   workDays?: Record<string, { from: string; to: string }>;
   /** Busy times owner/admin add to the teacher's weekly table (not groups). day: 0=Sunday..6=Saturday. */
-  extraSlots?: { id: string; day: number; from: string; to: string; label?: string }[];
+  extraSlots?: { id: string; day: number; from: string; to: string; label?: string; /** YYYY-MM-DD: the slot applies on this date only. Absent (older slots) = every week on `day`. */ date?: string }[];
   active?: boolean;
   archivedAt?: number;
   deletedAt?: number;

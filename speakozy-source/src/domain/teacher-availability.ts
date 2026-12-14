@@ -28,6 +28,20 @@ function occupyingGroups(data: AcademyData, teacher: string, today: string, igno
 
 export type ExtraSlot = NonNullable<TeacherHours["extraSlots"]>[number];
 
+/** A slot with a date applies on that date only; an older slot without one repeats every week on its weekday. */
+export function slotAppliesOn(slot: ExtraSlot, date: string): boolean {
+  if (slot.date) return slot.date === date;
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).getDay() === Number(slot.day);
+}
+
+/** The date of the next `weekday` counting from `today` (today included). */
+function nextDateOfWeekday(weekday: number, today: string): string {
+  const [y, m, d] = today.split("-").map(Number);
+  const dow = new Date(y, m - 1, d).getDay();
+  return toIsoDate(new Date(y, m - 1, d + ((weekday - dow + 7) % 7)));
+}
+
 export function teacherExtraSlots(data: AcademyData, teacher: string): ExtraSlot[] {
   const row = data.teacherHours.find((item) => normalise(item.name) === normalise(teacher));
   return Array.isArray(row?.extraSlots) ? row!.extraSlots! : [];
@@ -41,11 +55,11 @@ export function addTeacherExtraSlot(data: AcademyData, name: string, slot: Extra
 }
 
 /** What already takes this teacher's time on that day and overlaps [from, to): his running/upcoming groups and Private, and slots added before. */
-export function extraSlotClashes(data: AcademyData, teacher: string, day: number, from: string, to: string, today = toIsoDate()): BusyBlock[] {
+export function extraSlotClashes(data: AcademyData, teacher: string, day: number, from: string, to: string, today = toIsoDate(), date?: string): BusyBlock[] {
   const start = timeMinutes(from);
   let end = timeMinutes(to); if (end === 0) end = 1440;
   if (start < 0 || end <= start) return [];
-  const week = teacherWeek(data, teacher, today).find((item) => item.day === Number(day));
+  const week = teacherWeek(data, teacher, date || today).find((item) => item.day === Number(day));
   return (week?.busy ?? []).filter((block) => start < block.to && end > block.from);
 }
 
@@ -93,7 +107,7 @@ export function teacherWeek(data: AcademyData, teacher: string, today = toIsoDat
       const to = endMinutes(group);
       if (from < 0 || to <= from) return [];
       return [{ groupId: group.id, label: group.p ? `Private · ${group.lv ?? ""}` : String(group.lv ?? "جروب"), from, to, isPrivate: Boolean(group.p) }];
-    }).concat(teacherExtraSlots(data, teacher).filter((slot) => Number(slot.day) === d).flatMap((slot) => {
+    }).concat(teacherExtraSlots(data, teacher).filter((slot) => slotAppliesOn(slot, nextDateOfWeekday(d, today))).flatMap((slot) => {
       const from = timeMinutes(slot.from);
       let to = timeMinutes(slot.to); if (to === 0) to = 1440;
       return from >= 0 && to > from ? [{ groupId: `extra-${slot.id}`, label: slot.label || "ميعاد خاص", from, to, isPrivate: false }] : [];
