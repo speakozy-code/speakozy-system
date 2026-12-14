@@ -305,11 +305,10 @@ export function useAcademy() {
     const repo = repository.current;
     if (!repo || profile?.role !== "owner") throw new Error("مسح النسخ متاح للمالك فقط.");
     const deletedCount = await repo.deleteAllBackups();
-    setBackups([]);
-    setBackupsLoaded(true);
-    setToast({ text: deletedCount ? `اتمسح ${deletedCount} نسخة قديمة.` : "مفيش نسخ قديمة تتمسح.", tone: "success" });
+    await refreshBackups();
+    setToast({ text: deletedCount ? `اتمسح ${deletedCount} نسخة قديمة.` : "مفيش نسخ أقدم من 10 أيام تتمسح.", tone: "success" });
     return deletedCount;
-  }, [profile]);
+  }, [profile, refreshBackups]);
 
   const refreshMarketingProjection = useCallback(async () => {
     if (profile?.role !== "owner") return;
