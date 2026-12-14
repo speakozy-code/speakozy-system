@@ -271,6 +271,16 @@ export function useAcademy() {
     return refreshBackups();
   }, [backupsLoaded, backups, refreshBackups]);
 
+  const deleteAllBackups = useCallback(async () => {
+    const repo = repository.current;
+    if (!repo || profile?.role !== "owner") throw new Error("مسح النسخ متاح للمالك فقط.");
+    const deletedCount = await repo.deleteAllBackups();
+    setBackups([]);
+    setBackupsLoaded(true);
+    setToast({ text: deletedCount ? `اتمسح ${deletedCount} نسخة قديمة.` : "مفيش نسخ قديمة تتمسح.", tone: "success" });
+    return deletedCount;
+  }, [profile]);
+
   const refreshMarketingProjection = useCallback(async () => {
     if (profile?.role !== "owner") return;
     const repo = repository.current;
@@ -480,6 +490,6 @@ export function useAcademy() {
     return () => window.clearInterval(timer);
   }, [phase, profile?.role, data, enqueueSave, persistLocal]);
 
-  const api = useMemo(() => ({ phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts }), [phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts]);
+  const api = useMemo(() => ({ phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, deleteAllBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts }), [phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, deleteAllBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts]);
   return api;
 }
