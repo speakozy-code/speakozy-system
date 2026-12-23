@@ -114,7 +114,8 @@ function Login({ error, onLogin, onSignUp }: { error: string; onLogin: (email: s
         setName(""); setEmail(""); setPassword("");
       } catch (signupError) {
         const code = String((signupError as { code?: string })?.code ?? "");
-        setSignupMessage({ text: code.includes("email-already-in-use") ? "الإيميل ده مسجّل قبل كده." : code.includes("weak-password") ? "الباسورد ضعيف، لازم 6 حروف أو أرقام على الأقل." : code.includes("invalid-email") ? "صيغة الإيميل غلط." : "تعذّر إرسال الطلب. حاول تاني.", ok: false });
+        const message = String((signupError as { message?: string })?.message ?? "");
+        setSignupMessage({ text: code.includes("email-already-in-use") ? "الإيميل ده مسجّل قبل كده." : code.includes("weak-password") ? "الباسورد ضعيف، لازم 8 حروف وأرقام على الأقل." : code.includes("invalid-email") ? "صيغة الإيميل غلط." : message.includes("كلمة السر") ? message : "تعذّر إرسال الطلب. حاول تاني.", ok: false });
       }
     } else await onLogin(email, password);
     setSubmitting(false);
@@ -125,7 +126,7 @@ function Login({ error, onLogin, onSignUp }: { error: string; onLogin: (email: s
     <form className="form-stack" onSubmit={submit}>
       {mode === "signup" && <div className="field"><label htmlFor="signup-name">الاسم</label><input id="signup-name" value={name} onChange={(event) => setName(event.target.value)} required /></div>}
       <div className="field"><label htmlFor="email">البريد الإلكتروني</label><input id="email" dir="ltr" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></div>
-      <div className="field"><label htmlFor="password">كلمة المرور</label><input id="password" dir="ltr" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={mode === "signup" ? 6 : undefined} required /></div>
+      <div className="field"><label htmlFor="password">كلمة المرور</label><input id="password" dir="ltr" type="password" autoComplete={mode === "signup" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={mode === "signup" ? 8 : undefined} required /></div>
       {mode === "login" && error && <div className="form-error" role="alert">{error}</div>}
       {mode === "signup" && signupMessage && <div className={signupMessage.ok ? "notice" : "form-error"} role="status">{signupMessage.text}</div>}
       <button className="btn" type="submit" disabled={submitting}>{submitting ? "جارٍ الإرسال…" : mode === "signup" ? "إرسال طلب حساب" : "تسجيل الدخول"}</button>
@@ -2920,7 +2921,7 @@ function CreateAccountPanel({ createAccount }: { createAccount: (input: { email:
       setEmail(""); setPassword(""); setTeacherName("");
     } catch (error) {
       const code = String((error as { code?: string })?.code ?? "");
-      const text = code.includes("email-already-in-use") ? "الإيميل ده مستخدم قبل كده." : code.includes("weak-password") ? "الباسورد ضعيف، لازم 6 حروف أو أرقام على الأقل." : code.includes("invalid-email") ? "صيغة الإيميل غلط." : (error as Error).message || "تعذر إنشاء الحساب.";
+      const text = code.includes("email-already-in-use") ? "الإيميل ده مستخدم قبل كده." : code.includes("weak-password") ? "الباسورد ضعيف، لازم 8 حروف وأرقام على الأقل." : code.includes("invalid-email") ? "صيغة الإيميل غلط." : (error as Error).message || "تعذر إنشاء الحساب.";
       setMessage({ text, ok: false });
     } finally { setBusy(false); }
   };
@@ -2929,7 +2930,7 @@ function CreateAccountPanel({ createAccount }: { createAccount: (input: { email:
       <label>الدور<select value={role} onChange={(event) => setRole(event.target.value as "admin" | "teacher" | "marketer")}><option value="admin">أدمن</option><option value="teacher">مدرس</option><option value="marketer">تسويق</option></select></label>
       {role === "teacher" && <label>اسم المدرس (زي ما هو في الجروبات)<input value={teacherName} onChange={(event) => setTeacherName(event.target.value)} required /></label>}
       <label>الإيميل<input type="email" dir="ltr" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
-      <label>الباسورد (6 على الأقل)<input type="text" dir="ltr" value={password} onChange={(event) => setPassword(event.target.value)} minLength={6} required /></label>
+      <label>الباسورد (8 على الأقل، حروف وأرقام)<input type="text" dir="ltr" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required /></label>
       {message && <div className={message.ok ? "notice" : "notice notice--danger"} role="status">{message.text}</div>}
       <button className="btn" type="submit" disabled={busy}>{busy ? "جارٍ الإنشاء…" : "إنشاء الحساب"}</button>
     </form></section>;
