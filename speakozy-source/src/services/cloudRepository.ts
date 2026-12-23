@@ -3,7 +3,7 @@ import { getFirestore } from "firebase/firestore";
 import { getApps, initializeApp } from "firebase/app";
 import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, setDoc, where } from "firebase/firestore";
 import { EMPTY_DATA, type AcademyData, type AttendanceRecord, type Profile, type Role, type TeacherAccount } from "../domain/types";
-import { canAccessFinance, isMarketingRole } from "../domain/permissions";
+import { canAccessFinance, isMarketingRole, passwordStrengthError } from "../domain/permissions";
 import { attendanceKey, isEnrolledStudent, normalise, toIsoDate } from "../domain/utils";
 import { mergeAttendanceRecords, sameAttendanceRecord, type AttendanceDelta } from "../domain/attendance-deltas";
 import { attendanceDocumentId } from "./attendance-sync";
@@ -242,6 +242,8 @@ export class CloudRepository {
     const email = input.email.trim();
     const teacherName = (input.teacherName ?? "").trim();
     if (input.role === "teacher" && !teacherName) throw new Error("اكتب اسم المدرس زي ما هو مكتوب في الجروبات.");
+    const passwordError = passwordStrengthError(input.password);
+    if (passwordError) throw new Error(passwordError);
     const secondary = getApps().find((app) => app.name === "account-creator") ?? initializeApp(firebaseConfig, "account-creator");
     const secondaryAuth = getAuth(secondary);
     let uid = "";
@@ -720,6 +722,8 @@ export class CloudRepository {
 
 /** Public sign-up: creates the login on a second app instance and files a "pending" request the owner must approve. */
 export async function requestAccount(input: { name: string; email: string; password: string }): Promise<void> {
+  const passwordError = passwordStrengthError(input.password);
+  if (passwordError) throw new Error(passwordError);
   const secondary = getApps().find((app) => app.name === "account-request") ?? initializeApp(firebaseConfig, "account-request");
   const secondaryAuth = getAuth(secondary);
   try {

@@ -12,7 +12,7 @@
     "package:firebase": "pnpm test && bash scripts/package-firebase-build.sh"
   },
   "dependencies": {
-    "firebase": "^12.5.0",
+    "firebase": "^13.5.1",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
