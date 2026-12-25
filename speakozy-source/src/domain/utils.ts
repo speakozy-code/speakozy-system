@@ -32,13 +32,15 @@ export function parseIsoDate(value: string): Date {
   return new Date(year || 2000, (month || 1) - 1, day || 1);
 }
 
+// Building an Intl formatter is far slower than using one, and a long list formats hundreds of dates.
+const shortDateFormat = new Intl.DateTimeFormat("ar-EG", { day: "2-digit", month: "2-digit", year: "numeric" });
+const weekdayDateFormat = new Intl.DateTimeFormat("ar-EG", { day: "2-digit", month: "2-digit", year: "numeric", weekday: "long" });
+
 export function formatDate(value?: string, withWeekday = false): string {
   if (!value) return "—";
   const date = parseIsoDate(value.slice(0, 10));
   if (Number.isNaN(date.getTime())) return String(value);
-  return new Intl.DateTimeFormat("ar-EG", {
-    day: "2-digit", month: "2-digit", year: "numeric", ...(withWeekday ? { weekday: "long" } : {})
-  }).format(date);
+  return (withWeekday ? weekdayDateFormat : shortDateFormat).format(date);
 }
 
 export function timeMinutes(value?: string): number {
