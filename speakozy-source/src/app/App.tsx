@@ -235,6 +235,10 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
   });
   if (role !== "teacher") {
     const visibleScheduledGroups = runningGroups(data).filter(groupVisibleToRole);
+    const openLeads = live(data.l).filter((lead) => !isTerminalLead(lead));
+    // The same list for every ending group, so work it out once and only if a group needs it.
+    let formerIdsOnce: Set<string> | null = null;
+    const formerCustomerIds = () => (formerIdsOnce ??= new Set(formerCustomerRows(data).map((student) => student.id)));
     visibleScheduledGroups.forEach((group) => {
       const sessions = sessionsOf(ensureEightActiveSessions(group))
         .filter((session) => !session.c)
@@ -292,8 +296,8 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
           ...(targetKind === "lead" ? { leadId: recordId } : { studentId: recordId })
         });
       };
-      live(data.l).filter((lead) => !isTerminalLead(lead) && !leadHasStudentRecord(lead, data) && matchingLevel(lead.lv) === level).forEach((lead) => addLevelCandidate(lead, leadBucket(lead), lead.id, "lead"));
-      const formerIds = new Set(formerCustomerRows(data).map((student) => student.id));
+      openLeads.filter((lead) => matchingLevel(lead.lv) === level && !leadHasStudentRecord(lead, data)).forEach((lead) => addLevelCandidate(lead, leadBucket(lead), lead.id, "lead"));
+      const formerIds = formerCustomerIds();
       live(data.m).filter((student) => student.g !== group.id && student.g !== successor?.id && matchingLevel(student.lv) === level
         && !student.movedToLeadId && (formerIds.has(student.id) || isActiveStudentEnrollment(student, data)))
         .forEach((student) => addLevelCandidate(student, formerIds.has(student.id) ? "next" : undefined, student.id, "student"));
@@ -557,7 +561,7 @@ function AppShell() {
         <span className="brand__mark"><BookOpenCheck size={20} /></span><span><span className="brand__text">SPEAKOZY</span><span className="brand__sub">نظام إدارة الأكاديمية</span></span>
       </a>
       <div className="topbar-tools">
-        <span className="save-state">{import.meta.env.DEV ? <><Check size={14} /> معاينة فقط</> : academy.saving ? <><RotateIcon /> جارٍ الحفظ</> : <><Check size={14} /> محفوظ</>}</span>
+        <span className="save-state">{import.meta.env.DEV ? <><Check size={14} /> معاينة فقط</> : academy.syncing ? <><RotateIcon /> بيتحدّث</> : academy.saving ? <><RotateIcon /> جارٍ الحفظ</> : <><Check size={14} /> محفوظ</>}</span>
         {!isMarketingRole(profile.role) && <><button className="icon-btn" onClick={academy.undo} disabled={!academy.canUndo} aria-label="تراجع" title="تراجع (Ctrl+Z)"><Undo2 size={18} /></button>
         <button className="icon-btn" onClick={academy.redo} disabled={!academy.canRedo} aria-label="إعادة" title="إعادة (Ctrl+Y)"><Redo2 size={18} /></button>
         <button className="icon-btn" onClick={() => setSearchOpen(true)} aria-label="بحث"><Search size={19} /></button>
@@ -573,6 +577,9 @@ function AppShell() {
       <div className="sidebar__footer"><button className="logout" onClick={academy.logout}><LogOut size={17} />تسجيل الخروج</button></div>
     </aside>
     <main className="page">
+      {academy.syncing && <div className="sync-note" role="status"><RotateIcon /> دي آخر بيانات على جهازك. بنجيب آخر تحديث، والتعديل هيفتح بعد لحظات.</div>}
+      {/* View only until the live data arrives; the key then remounts the page so no form keeps an old value. */}
+      <fieldset key={academy.syncing ? "saved-copy" : "live"} className="page-lock" disabled={academy.syncing}>
       {(profile.role === "owner" || profile.role === "admin") && ["groups", "private", "next", "leads"].includes(tab) && <StudentCodeTransfer key={tab} data={data} commit={academy.commit} />}
        {tab === "home" && !isMarketingRole(profile.role) && <HomeView data={data} profile={profile} notices={notices} onTab={chooseTab} onOpenGroup={openTeacherGroup} onOpenNotice={openNoticeCard} commit={academy.commit} />}
       {tab === "report" && <ReportView data={data} profile={profile} onOpenAttendance={openAttendance} />}
@@ -587,6 +594,7 @@ function AppShell() {
       {tab === "security" && profile.role !== "teacher" && <SecurityView createAccount={academy.createAccount} listPending={academy.listPendingAccounts} decidePending={academy.decidePendingAccount} listAccounts={academy.listAccounts} setAccountRole={academy.setAccountRole} data={data} profile={profile} commit={academy.commit} backups={academy.backups} backupsLoading={academy.backupsLoading} loadBackups={academy.loadBackups} refreshBackups={academy.refreshBackups} deleteAllBackups={academy.deleteAllBackups} focusArchiveKey={archiveFocusKey} />}
       {tab === "scripts" && (profile.role === "owner" || profile.role === "admin") && <ScriptsView data={data} commit={academy.commit} />}
       {tab === "marketing" && canAccessMarketingAnalytics(profile.role) && <MarketingView data={data} profile={profile} commit={academy.commit} refreshProjection={academy.refreshMarketingProjection} />}
+      </fieldset>
     </main>
     {noticesOpen && <Overlay className="popover-overlay" style={{ top: noticePosition.top, right: noticePosition.right }} onClose={() => setNoticesOpen(false)}><div className="popover notification-popover"><div className="popover__head"><h2>الإشعارات</h2>{profile?.role === "owner" && notices.length > 0 && <button className="btn btn--danger btn--small" onClick={clearAllNotices}>مسح كل الإشعارات</button>}<button className="btn btn--ghost btn--icon" onClick={() => setNoticesOpen(false)} aria-label="إغلاق"><X size={17} /></button></div>{notices.length === 0 ? <div className="empty">لا توجد إشعارات تحتاج إجراء الآن.</div> : notices.map((notice) => <div className="notice-row" key={notice.id}><h3 className={notice.studentId || notice.leadId || notice.groupId ? "notice-row__title--tappable" : undefined} onClick={() => (notice.studentId || notice.leadId || notice.groupId) && openNoticeCard(notice)}>{notice.title}</h3><p>{notice.description}</p>{notice.phone && <button type="button" className="notification-phone-link" dir="ltr" onClick={() => openNoticeCard(notice)} aria-label={`فتح كارت ${notice.title} برقم ${notice.phone}`}>{notice.phone}</button>}<div className="notice-row__actions"><button className="btn btn--ghost btn--small" disabled={!notice.phone} onClick={() => notice.phone && void safeCopy(notice.phone).then(() => academy.setToast({ text: "تم نسخ الرقم.", tone: "success" }))}><Copy size={13} />نسخ الرقم</button><button className="btn btn--small" onClick={() => doneNotice(notice)}>تمت المتابعة</button><button className="btn btn--ghost btn--small" disabled={!notice.studentId && !notice.leadId && !notice.groupId} onClick={() => openNoticeCard(notice)}>{notice.studentId || notice.leadId ? "مكان العميل" : "فتح الجروب"}</button></div></div>)}</div></Overlay>}
     {searchOpen && <SearchOverlay data={data} profile={profile} onClose={() => setSearchOpen(false)} onGroup={(id, isPrivate) => { setSelectedGroup(id); setGroupFocusId(id); chooseTab(isPrivate ? "private" : "groups"); }} onStudent={(student) => openNoticeCard({ id: `search-${student.id}`, kind: "student", title: student.n || "طالب", description: "", phone: student.ph, studentId: student.id, groupId: student.g })} onLead={(lead) => { setNoticeFocus({ kind: "lead", id: lead.id }); chooseTab(leadBucket(lead)); }} />}

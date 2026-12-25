@@ -27,25 +27,51 @@ export function studentCodeFor(record: PersonRecord): string {
   return record.studentCode || `SPK-${stableId}`;
 }
 
+/**
+ * Identity checks compare every lead with every student, so the same few hundred strings are cleaned
+ * hundreds of thousands of times per edit. These helpers are pure (same text in, same text out), so the
+ * result is remembered per string; the cap only stops the cache from growing forever.
+ */
+function rememberText(compute: (value: string) => string): (value: string) => string {
+  const known = new Map<string, string>();
+  return (value) => {
+    const hit = known.get(value);
+    if (hit !== undefined) return hit;
+    const result = compute(value);
+    if (known.size >= 20_000) known.clear();
+    known.set(value, result);
+    return result;
+  };
+}
+
+const phoneDigits = rememberText((value) => value
+  .replace(/[٠-٩۰-۹]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(digit) % 10))
+  .replace(/\D/g, ""));
+const nameKey = rememberText((value) => normalise(value));
+const codeKey = rememberText((value) => value.toLocaleUpperCase());
+
 export function personPhone(value?: string): string {
-  return String(value ?? "")
-    .replace(/[٠-٩۰-۹]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹".indexOf(digit) % 10))
-    .replace(/\D/g, "");
+  return phoneDigits(String(value ?? ""));
+}
+
+function sharesRecordId(first: PersonRecord, second: PersonRecord): boolean {
+  const matches = (id?: string) => Boolean(id) && (id === second.profileId || id === second.id || id === second.movedToLeadId || id === second.movedFromStudentId || id === second.copiedFromStudentId);
+  return matches(first.profileId) || matches(first.id) || matches(first.movedToLeadId) || matches(first.movedFromStudentId) || matches(first.copiedFromStudentId);
 }
 
 export function samePerson(first: PersonRecord, second: PersonRecord): boolean {
-  const firstIds = [first.profileId, first.id, first.movedToLeadId, first.movedFromStudentId, first.copiedFromStudentId].filter(Boolean);
-  const secondIds = [second.profileId, second.id, second.movedToLeadId, second.movedFromStudentId, second.copiedFromStudentId].filter(Boolean);
-  if (firstIds.some((id) => secondIds.includes(id))) return true;
+  if (sharesRecordId(first, second)) return true;
   const firstPhone = personPhone(first.ph);
   const secondPhone = personPhone(second.ph);
   if (firstPhone.length >= 8 && secondPhone.length >= 8) return firstPhone.slice(-9) === secondPhone.slice(-9);
-  return firstPhone.length < 8 && secondPhone.length < 8 && Boolean(normalise(first.n)) && normalise(first.n) === normalise(second.n);
+  if (firstPhone.length >= 8 || secondPhone.length >= 8) return false;
+  const firstName = nameKey(String(first.n ?? ""));
+  return Boolean(firstName) && firstName === nameKey(String(second.n ?? ""));
 }
 
 export function sameStudentIdentity(first: PersonRecord, second: PersonRecord): boolean {
   if (samePerson(first, second)) return true;
-  return studentCodeFor(first).toLocaleUpperCase() === studentCodeFor(second).toLocaleUpperCase();
+  return codeKey(studentCodeFor(first)) === codeKey(studentCodeFor(second));
 }
 
 /** A student row that counts as a current enrollment: not deleted, in a running round (or active Private). */
@@ -62,7 +88,7 @@ export function activeEnrollmentsOf(person: PersonRecord, data: AcademyData): St
 }
 
 export function hasActiveStudentEnrollment(person: PersonRecord, data: AcademyData): boolean {
-  return activeEnrollmentsOf(person, data).length > 0;
+  return data.m.some((student) => !student.x && sameStudentIdentity(person, student) && isActiveStudentEnrollment(student, data));
 }
 
 export function customerStage(person: PersonRecord, data: AcademyData): CustomerStage {
@@ -109,14 +135,12 @@ export function findLiveDuplicates(data: AcademyData): LiveDuplicate[] {
  */
 /** Same person by record links or an explicit student code, or same phone AND a matching name. A shared or wrong phone alone is not enough. */
 export function strongSamePerson(first: PersonRecord, second: PersonRecord): boolean {
-  const firstIds = [first.profileId, first.id, first.movedToLeadId, first.movedFromStudentId, first.copiedFromStudentId].filter(Boolean);
-  const secondIds = [second.profileId, second.id, second.movedToLeadId, second.movedFromStudentId, second.copiedFromStudentId].filter(Boolean);
-  if (firstIds.some((id) => secondIds.includes(id))) return true;
+  if (sharesRecordId(first, second)) return true;
   const firstCode = String((first as { studentCode?: string }).studentCode ?? "").trim().toLocaleUpperCase();
   const secondCode = String((second as { studentCode?: string }).studentCode ?? "").trim().toLocaleUpperCase();
   if (firstCode && firstCode === secondCode) return true;
-  const a = normalise(first.n).split(/\s+/)[0] ?? "";
-  const b = normalise(second.n).split(/\s+/)[0] ?? "";
+  const a = nameKey(String(first.n ?? "")).split(/\s+/)[0] ?? "";
+  const b = nameKey(String(second.n ?? "")).split(/\s+/)[0] ?? "";
   return Boolean(a && b && a === b) && samePerson({ ph: first.ph } as PersonRecord, { ph: second.ph } as PersonRecord);
 }
 

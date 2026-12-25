@@ -48,9 +48,36 @@ function readHistory(key: string): string[] {
   } catch { return []; }
 }
 
+/**
+ * Who the copy saved on this device belongs to. It lets the system open at once with the last data this
+ * same account saw, while the live data loads behind it. It is a display hint only: real access is still
+ * decided by the server rules, and nothing can be edited until the live data has arrived.
+ */
+const sessionKey = "spk-hub-session";
+function readCachedProfile(): Profile | null {
+  if (import.meta.env.DEV) return null;
+  try {
+    if (!localStorage.getItem(localKey)) return null;
+    const value = JSON.parse(localStorage.getItem(sessionKey) ?? "null") as Partial<Profile> | null;
+    if (!value?.uid || !["owner", "admin", "teacher", "marketer", "marketing"].includes(String(value.role))) return null;
+    return { uid: value.uid, email: value.email ?? "", role: value.role as Profile["role"], teacherName: value.teacherName ?? "" };
+  } catch { return null; }
+}
+function rememberCachedProfile(profile: Profile | null): void {
+  try {
+    if (profile) localStorage.setItem(sessionKey, JSON.stringify({ uid: profile.uid, email: profile.email, role: profile.role, teacherName: profile.teacherName }));
+    else localStorage.removeItem(sessionKey);
+  } catch { /* storage can be unavailable */ }
+}
+
 export function useAcademy() {
-  const [phase, setPhase] = useState<Phase>("loading");
-  const [profile, setProfile] = useState<Profile | null>(null);
+  const [cachedProfile] = useState(readCachedProfile);
+  const [phase, setPhase] = useState<Phase>(cachedProfile ? "ready" : "loading");
+  const [profile, setProfile] = useState<Profile | null>(cachedProfile);
+  // True while the saved copy is on screen and the live data has not arrived yet: view only.
+  const [syncing, setSyncing] = useState(Boolean(cachedProfile));
+  const syncingRef = useRef(syncing);
+  const markSyncing = useCallback((value: boolean) => { syncingRef.current = value; setSyncing(value); }, []);
   const [data, setData] = useState<AcademyData>(() => {
     const value = import.meta.env.DEV ? previewData() : localData();
     ensureStudentCodes(value);
@@ -93,7 +120,9 @@ export function useAcademy() {
 
   const loadUser = useCallback(async (user: User) => {
     const attemptId = ++loadAttempt.current;
-    setPhase("loading");
+    // Keep the saved copy on screen only if it belongs to the account that is actually signed in.
+    const keepCached = syncingRef.current && cachedProfile?.uid === user.uid;
+    if (!keepCached) { markSyncing(false); setPhase("loading"); }
     setError("");
     repository.current?.dispose();
     repository.current = null;
@@ -117,7 +146,7 @@ export function useAcademy() {
         attemptRepository = repo;
         repository.current?.dispose();
         repository.current = repo;
-        const loaded = await repo.load();
+        const loaded = await repo.load(keepCached ? cachedProfile?.role : undefined);
         if (attemptId !== loadAttempt.current) return;
         const combined = canAccessFinance(loaded.profile.role) ? loaded.data : { ...loaded.data, finance: [] };
         const migratedCodes = ensureStudentCodes(combined);
@@ -137,6 +166,7 @@ export function useAcademy() {
         setData(combined);
         persistLocal(combined);
         setProfile(loaded.profile);
+        rememberCachedProfile(loaded.profile);
         teacherUnsubscribe.current?.();
         teacherUnsubscribe.current = repo.watchTeacherAccounts(() => currentData.current, setTeacherAccounts);
         attendanceUnsubscribe.current?.();
@@ -158,6 +188,7 @@ export function useAcademy() {
           }, 1500);
         });
         historyReady.current = true;
+        markSyncing(false);
         setPhase("ready");
         return;
       } catch (loadError: unknown) {
@@ -170,9 +201,12 @@ export function useAcademy() {
     if (attemptId !== loadAttempt.current) return;
     repository.current?.dispose();
     repository.current = null;
+    markSyncing(false);
+    // A refused account (stopped, or role removed) must not see the saved copy next time.
+    if (!isTransientConnectionError(lastError)) rememberCachedProfile(null);
     setError(readableLoadError(lastError));
     setPhase("error");
-  }, [persistLocal, clearAttendanceFlush]);
+  }, [persistLocal, clearAttendanceFlush, cachedProfile, markSyncing]);
 
   const retryConnection = useCallback(() => {
     const user = auth.currentUser;
@@ -240,6 +274,7 @@ export function useAcademy() {
   }, []);
 
   const commit = useCallback((mutate: (draft: AcademyData) => void, message?: string) => {
+    if (syncingRef.current) { setToast({ text: "ثانية واحدة، بنجيب آخر تحديث وبعدها تقدر تعدّل.", tone: "info" }); return; }
     const prior = JSON.stringify(currentData.current);
     const next = JSON.parse(prior) as AcademyData; // reuse the serialized snapshot instead of stringifying the same data twice
     mutate(next);
@@ -264,6 +299,7 @@ export function useAcademy() {
   }, [enqueueSave, scheduleDeferredPersist, profile]);
 
   const restoreHistory = useCallback((direction: "undo" | "redo") => {
+    if (syncingRef.current) return;
     const source = direction === "undo" ? undoStack.current : redoStack.current;
     const target = direction === "undo" ? redoStack.current : undoStack.current;
     const snapshot = source.pop();
@@ -289,7 +325,7 @@ export function useAcademy() {
 
   const refreshBackups = useCallback(async () => {
     const repo = repository.current;
-    if (!repo || import.meta.env.DEV || repo.profile.role === "teacher" || isMarketingRole(repo.profile.role)) { setBackups([]); return []; }
+    if (!repo || import.meta.env.DEV || repo.profile.role === "teacher" || isMarketingRole(repo.profile.role)) { setBackups((rows) => rows.length ? [] : rows); return []; }
     setBackupsLoading(true);
     try { const values = await repo.listBackups(); setBackups(values); setBackupsLoaded(true); return values; }
     catch (backupError) { console.warn("Backup list unavailable", backupError); return []; }
@@ -397,6 +433,7 @@ export function useAcademy() {
 
   const logout = useCallback(async () => {
     if (import.meta.env.DEV) { setToast({ text: "المعاينة لا تسجل الدخول إلى حساب حقيقي.", tone: "info" }); return; }
+    rememberCachedProfile(null);
     await signOut(auth);
     window.location.href = "/login.html";
   }, []);
@@ -418,6 +455,7 @@ export function useAcademy() {
     let authResolved = false;
     let authTimer = window.setTimeout(() => {
       if (active && !authResolved) {
+        markSyncing(false);
         setError("استغرق التحقق من جلسة Firebase وقتًا أطول من المعتاد. أعد تحميل الصفحة أو سجّل الدخول مرة أخرى.");
         setPhase("error");
       }
@@ -439,6 +477,8 @@ export function useAcademy() {
         setTeacherAccounts([]);
         setBackups([]);
         setBackupsLoaded(false);
+        rememberCachedProfile(null);
+        markSyncing(false);
         setProfile(null);
         setPhase("signed-out");
         return;
@@ -454,6 +494,7 @@ export function useAcademy() {
         attendanceUnsubscribe.current?.();
         attendanceUnsubscribe.current = null;
         clearAttendanceFlush();
+        markSyncing(false);
         setError("استغرق تحميل بيانات النظام أكثر من دقيقة. أعد المحاولة، وإذا استمر الخطأ أرسل هذه الرسالة للدعم.");
         setPhase("error");
       }, DATA_LOAD_TIMEOUT_MS);
@@ -476,7 +517,7 @@ export function useAcademy() {
       attendanceUnsubscribe.current = null;
       clearAttendanceFlush();
     };
-  }, [loadUser, clearAttendanceFlush]);
+  }, [loadUser, clearAttendanceFlush, markSyncing]);
 
   useEffect(() => {
     if (import.meta.env.DEV || phase !== "error" || !isTransientConnectionError(error)) return undefined;
@@ -486,8 +527,11 @@ export function useAcademy() {
   }, [phase, error, loadUser]);
 
   useEffect(() => {
-    if (phase !== "ready" || !repository.current) return undefined;
-    const timer = window.setInterval(async () => {
+    if (phase !== "ready" || syncing || !repository.current) return undefined;
+    let pulling = false;
+    const pull = async () => {
+      if (pulling) return;
+      pulling = true;
       try {
         const next = await repository.current?.refresh(currentData.current);
         if (next) {
@@ -497,12 +541,17 @@ export function useAcademy() {
           scheduleDeferredPersist(safeNext, false);
         }
       } catch (pollError) { console.warn("Speakozy poll failed", pollError); }
-    }, profile?.role === "teacher" ? 15000 : 20000);
-    return () => window.clearInterval(timer);
-  }, [phase, profile?.role, scheduleDeferredPersist]);
+      finally { pulling = false; }
+    };
+    // Every pull downloads the whole academy file, so a tab in the background waits and catches up when it is opened again.
+    const timer = window.setInterval(() => { if (!document.hidden) void pull(); }, profile?.role === "teacher" ? 15000 : 20000);
+    const onVisible = () => { if (!document.hidden) void pull(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [phase, syncing, profile?.role, scheduleDeferredPersist]);
 
   useEffect(() => {
-    if (import.meta.env.DEV || phase !== "ready" || !profile || !["owner", "admin"].includes(profile.role)) return undefined;
+    if (import.meta.env.DEV || phase !== "ready" || syncing || !profile || !["owner", "admin"].includes(profile.role)) return undefined;
     const syncFormerCustomers = () => {
       // Dry run first on a shallow copy (the helper only appends to `m`), so the minute-by-minute
       // check doesn't deep-copy all academy data when there is nothing to add — which is almost always.
@@ -521,8 +570,8 @@ export function useAcademy() {
     syncFormerCustomers();
     const timer = window.setInterval(syncFormerCustomers, 60_000);
     return () => window.clearInterval(timer);
-  }, [phase, profile?.role, data, enqueueSave, persistLocal]);
+  }, [phase, syncing, profile?.role, data, enqueueSave, persistLocal]);
 
-  const api = useMemo(() => ({ phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, deleteAllBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts }), [phase, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, deleteAllBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts]);
+  const api = useMemo(() => ({ phase, syncing, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, setToast, undo, redo, canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, backups, backupsLoading, refreshBackups, loadBackups, deleteAllBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts }), [phase, syncing, profile, data, saving, toast, error, commit, setAttendance, login, logout, retryConnection, undo, redo, backups, backupsLoading, refreshBackups, loadBackups, deleteAllBackups, refreshMarketingProjection, deleteTeacherFromSystem, createAccount, listPendingAccounts, decidePendingAccount, listAccounts, setAccountRole, signUp, teacherAccounts]);
   return api;
 }

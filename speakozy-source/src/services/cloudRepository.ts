@@ -182,7 +182,14 @@ export class CloudRepository {
     else this.pendingAttendanceBatches.push(filtered);
   }
 
-  async load(): Promise<{ profile: Profile; data: AcademyData }> {
+  /**
+   * `expectedRole` (the role this device saw last time) only starts the big downloads earlier, side by side
+   * with the role check. The role document read here still decides everything.
+   */
+  async load(expectedRole?: Role): Promise<{ profile: Profile; data: AcademyData }> {
+    const early = (id: "main" | "finance") => { const pending = getDoc(doc(firestore, "hub", id)); pending.catch(() => undefined); return pending; };
+    const earlyMain = expectedRole === "owner" || expectedRole === "admin" ? early("main") : null;
+    const earlyFinance = expectedRole === "owner" ? early("finance") : null;
     const userSnapshot = await getDoc(doc(firestore, "users", this.user.uid));
     const userDocument = (userSnapshot.data() ?? {}) as UserDocument;
     if (userDocument.role === "disabled" || userDocument.disabledAt) throw new Error("تم إيقاف هذا الحساب من النظام. تواصل مع مالك الأكاديمية إذا كنت تعتقد أن هذا بالخطأ.");
@@ -203,7 +210,7 @@ export class CloudRepository {
       this.baseData = clone(data);
       return { profile: this.profile, data };
     }
-    const mainSnapshot = await getDoc(doc(firestore, "hub", "main"));
+    const mainSnapshot = await (earlyMain ?? getDoc(doc(firestore, "hub", "main")));
     if (!mainSnapshot.exists()) throw new Error("الحساب غير مفعّل على النظام. تواصل مع المالك.");
     const mainDocument = mainSnapshot.data() as HubDocument;
     this.lastMain = Number(mainDocument.updatedAt ?? 0);
@@ -214,7 +221,7 @@ export class CloudRepository {
     this.lastFinance = 0;
     if (userDocument.role !== "admin") {
       try {
-        const financeSnapshot = await getDoc(doc(firestore, "hub", "finance"));
+        const financeSnapshot = await (earlyFinance ?? getDoc(doc(firestore, "hub", "finance")));
         const financeDocument = financeSnapshot.data() as HubDocument | undefined;
         this.lastFinance = Number(financeDocument?.updatedAt ?? 0);
         if (financeDocument?.d) finance = parseFinance(financeDocument.d);
