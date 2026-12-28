@@ -43,6 +43,8 @@ export interface AcademyGroup {
   capacity?: number;
   /** When it was moved here from «جروبات بتتجمع»: it can be listed before it has any dates. */
   formedAt?: number;
+  /** 1 while it is still in «جروبات بتتجمع»: students only, no teacher, days or dates. */
+  forming?: 0 | 1;
   c?: string | number[];
   ss?: Session[] | null;
   x?: 0 | 1;
@@ -50,17 +52,6 @@ export interface AcademyGroup {
   fu?: number;
   followupDoneAt?: number;
   feedbackSentAt?: Partial<Record<FeedbackMilestone, number>>;
-  [key: string]: unknown;
-}
-
-/** A group still being gathered: no teacher, days or dates yet. Its people carry `formingId`. */
-export interface FormingGroup {
-  id: string;
-  lv: string;
-  nt?: string;
-  createdAt?: number;
-  movedToGroupId?: string;
-  x?: 0 | 1;
   [key: string]: unknown;
 }
 
@@ -87,7 +78,6 @@ export interface Student {
   subscriptionClass?: SubscriptionClass;
   enrollmentType?: "group" | "private";
   movedToTab?: StudentDestinationTab;
-  formingId?: string;
   movedToLeadId?: string;
   copiedFromStudentId?: string;
   autoFormerCustomer?: boolean;
@@ -131,7 +121,6 @@ export interface Lead {
   profileId?: string;
   studentCode?: string;
   movedFromStudentId?: string;
-  formingId?: string;
   copiedFromStudentId?: string;
   kind?: StudentKind;
   subscriptionClass?: SubscriptionClass;
@@ -214,7 +203,6 @@ export interface AcademyData {
   finance: FinanceRow[];
   teacherHours: TeacherHours[];
   scripts: WorkScript[];
-  forming?: FormingGroup[];
   lb?: number;
   [key: string]: unknown;
 }
@@ -262,6 +250,5 @@ export const EMPTY_DATA: AcademyData = {
   teacherAbsences: [],
   finance: [],
   teacherHours: [],
-  scripts: [],
-  forming: []
+  scripts: []
 };

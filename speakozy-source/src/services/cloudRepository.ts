@@ -40,7 +40,6 @@ const toData = (raw?: Partial<AcademyData>): AcademyData => ({
   finance: Array.isArray(raw?.finance) ? raw.finance : [],
   teacherHours: Array.isArray(raw?.teacherHours) ? raw.teacherHours : [],
   scripts: Array.isArray(raw?.scripts) ? raw.scripts : [],
-  forming: Array.isArray(raw?.forming) ? raw.forming : [],
   cur: String(raw?.cur ?? "")
 });
 
@@ -70,7 +69,7 @@ function attendanceRecord(id: string, value: unknown): AttendanceRecord | null {
 function marketingProjection(data: AcademyData): AcademyData {
   return toData({
     r: data.r.filter((row) => !row.x).map(({ id, n }) => ({ id, n })),
-    g: data.g.filter((row) => !row.x).map(({ id, r, p, lv, s }) => ({ id, r, p, lv, s })),
+    g: data.g.filter((row) => !row.x && !row.forming).map(({ id, r, p, lv, s }) => ({ id, r, p, lv, s })),
     m: data.m.filter((row) => !row.x && isEnrolledStudent(row)).map((row) => ({
       id: row.id, profileId: row.profileId || row.id, g: row.g, r: row.r, n: row.n,
       kind: row.kind, nw: row.nw, source: row.source, sourceOther: row.sourceOther,
@@ -110,7 +109,6 @@ export function mergeRemote(local: AcademyData, remote: AcademyData, base?: Acad
   next.m = mergeCollection(next.m, remote.m, base?.m);
   next.l = mergeCollection(next.l, remote.l, base?.l);
   next.scripts = mergeCollection(next.scripts ?? [], remote.scripts ?? [], base?.scripts ?? []);
-  next.forming = mergeCollection(next.forming ?? [], remote.forming ?? [], base?.forming ?? []);
   next.attendance = mergeAttendanceRecords(next.attendance, remote.attendance, base?.attendance);
   if (base && next.cur === base.cur && remote.cur !== base.cur) next.cur = remote.cur;
   else if (!next.cur && remote.cur) next.cur = remote.cur;

@@ -1,87 +1,101 @@
-import type { AcademyData, AcademyGroup, FormingGroup, Lead, Student } from "./types";
+import type { AcademyData, AcademyGroup, Lead, Student } from "./types";
 import { hasActiveStudentEnrollment, sameStudentIdentity, studentCodeFor } from "./customer-stage";
-import { isRoundActive, live, studentKind } from "./utils";
+import { FORMING_ROUND, isEnrolledStudent, isFormingGroup, isRoundActive, live, studentKind, studentsOf } from "./utils";
 
 /**
- * «جروبات بتتجمع»: a level and the people waiting for it, before any teacher, days or start date exist.
- * People are not copied into it. Each one keeps their single card in the leads / next-round list, and that
- * card only carries `formingId`, so follow-ups go on as usual and nobody appears twice.
- * The link is cleared with "" and never deleted: merging two devices cannot see a removed field.
+ * «جروبات بتتجمع»: a group that has a level and students but no teacher, days or dates yet.
+ * It is a normal group row marked `forming`, so its students are real enrollments with the full card
+ * (payment, renewal, source, history). `nonArchivedGroups` leaves it out, which keeps it away from
+ * attendance, schedules, teachers and counts until it is moved to a round.
  */
-export type FormingMember = { kind: "lead"; record: Lead } | { kind: "student"; record: Student };
-
-export function formingGroups(data: AcademyData): FormingGroup[] {
-  return live(data.forming ?? []);
+export function newFormingGroup(id: string, level: string, note: string, stamp = Date.now()): AcademyGroup {
+  return { id, r: FORMING_ROUND, p: 0, forming: 1, lv: level, nt: note, d: "", tc: "", t1: "", t2: "", s: "", e: "", ss: null, createdAt: stamp };
 }
 
-export function formingGroupOf(record: { formingId?: string }, data: AcademyData): FormingGroup | undefined {
-  return record.formingId ? formingGroups(data).find((group) => group.id === record.formingId) : undefined;
+export function formingGroups(data: AcademyData): AcademyGroup[] {
+  return live(data.g).filter(isFormingGroup);
 }
 
-/** Anyone who has started in a running group meanwhile is no longer waiting, so they drop out by themselves. */
-export function formingMembers(data: AcademyData, formingId: string): FormingMember[] {
-  const linked: FormingMember[] = [
-    ...live(data.l).filter((record) => record.formingId === formingId).map((record) => ({ kind: "lead" as const, record })),
-    ...live(data.m).filter((record) => record.formingId === formingId).map((record) => ({ kind: "student" as const, record }))
-  ];
-  return linked
-    .filter((member, index) => !linked.slice(0, index).some((seen) => sameStudentIdentity(seen.record, member.record)))
-    .filter((member) => !hasActiveStudentEnrollment(member.record, data));
+export function formingRoster(data: AcademyData, groupId: string): Student[] {
+  return studentsOf(data, groupId).filter(isEnrolledStudent);
 }
 
-function clearLinks(draft: AcademyData, formingId: string): void {
-  [...draft.l, ...draft.m].forEach((record) => { if (record.formingId === formingId) record.formingId = ""; });
-}
-
-/** Closes the forming group only; its people stay in the lists they were already in. */
-export function dissolveFormingGroup(draft: AcademyData, formingId: string, stamp = Date.now()): void {
-  const forming = (draft.forming ?? []).find((group) => group.id === formingId);
-  if (!forming) return;
-  clearLinks(draft, formingId);
-  forming.x = 1;
-  forming.xa = stamp;
-}
-
-/**
- * Turns the whole forming group into a real group in `roundId`, still without teacher, days or dates.
- * Returns an error text and changes nothing when it cannot be done.
- */
-export function moveFormingToGroups(draft: AcademyData, formingId: string, roundId: string, newId: () => string, stamp = Date.now()): { groupId: string; moved: number; error: string } {
-  const fail = (error: string) => ({ groupId: "", moved: 0, error });
-  const forming = formingGroups(draft).find((group) => group.id === formingId);
-  if (!forming) return fail("الجروب ده اتنقل أو اتقفل قبل كده.");
-  if (!isRoundActive(draft, roundId)) return fail("اختار راوند شغال الأول.");
-  const members = formingMembers(draft, formingId);
-  if (!members.length) return fail("ضيف طالب واحد على الأقل قبل النقل.");
-
-  const group: AcademyGroup = { id: newId(), r: roundId, p: 0, lv: forming.lv, d: "", tc: "", t1: "", t2: "", s: "", e: "", ss: null, formedAt: stamp };
-  draft.g.push(group);
-  members.forEach((member) => {
-    const source = member.record;
-    const past = member.kind === "student" ? member.record : undefined;
-    const previousStudentId = member.kind === "student" ? member.record.id : member.record.movedFromStudentId;
-    const kind = past ? (studentKind(past) === "new" ? "old" : studentKind(past)) : source.kind ?? "new";
-    draft.m.push({
-      id: newId(),
-      profileId: source.profileId || previousStudentId || source.id,
-      studentCode: source.studentCode || studentCodeFor(source),
-      g: group.id, r: roundId,
-      n: source.n ?? "", ph: source.ph ?? "", lv: source.lv || forming.lv,
-      enrollmentType: "group", kind, nw: kind === "new" ? 1 : 0,
-      subscriptionClass: past ? "renewal" : source.subscriptionClass ?? (previousStudentId ? "renewal" : "new"),
-      source: source.source ?? "", sourceOther: source.sourceOther ?? "",
-      subscriptionSource: source.subscriptionSource ?? source.source ?? "",
-      subscriptionSourceOther: source.subscriptionSourceOther ?? source.sourceOther ?? "",
-      pay: 0, amount: 0, pn: "", ren: 0, lvPaid: past?.lvPaid ?? 1,
-      nt: source.nt ?? "", c: [0, 0, 0, 0, 0]
-    });
-    // The waiting card is archived; a finished round's own row stays untouched as history.
-    draft.l.filter((lead) => !lead.x && sameStudentIdentity(source, lead)).forEach((lead) => { lead.x = 1; lead.xa = stamp; });
-    if (past?.copiedFromStudentId) { past.x = 1; past.xa = stamp; }
+/** Puts someone from the leads / next-round lists into the group with everything already known about them. */
+export function enrolInForming(draft: AcademyData, groupId: string, person: Lead | Student, newId: () => string, stamp = Date.now()): string {
+  const group = formingGroups(draft).find((item) => item.id === groupId);
+  if (!group) return "الجروب ده اتنقل أو اتلغى.";
+  if (hasActiveStudentEnrollment(person, draft)) return "الطالب موجود بالفعل في جروب شغال أو في جروب بيتجمع.";
+  // Having once been placed in a group that never started does not make someone an old student.
+  const gathering = new Set(draft.g.filter(isFormingGroup).map((item) => item.id));
+  const past = draft.m.find((item) => item.id === person.id) ?? draft.m.find((item) => !item.x && !gathering.has(item.g) && sameStudentIdentity(person, item));
+  const lead = draft.l.find((item) => item.id === person.id) ?? draft.l.find((item) => !item.x && sameStudentIdentity(person, item));
+  const pastKind = past ? studentKind(past) : undefined;
+  const kind = pastKind ? (pastKind === "new" ? "old" : pastKind) : lead?.kind ?? "new";
+  const source = person.source || person.subscriptionSource || past?.source || lead?.source || "";
+  const sourceOther = person.sourceOther || past?.sourceOther || lead?.sourceOther || "";
+  draft.m.push({
+    id: newId(),
+    profileId: person.profileId || past?.profileId || past?.id || person.id,
+    studentCode: person.studentCode || studentCodeFor(person),
+    g: group.id, r: group.r, enrollmentType: "group",
+    n: person.n || past?.n || lead?.n || "", ph: person.ph || past?.ph || lead?.ph || "", lv: person.lv || group.lv,
+    kind, nw: kind === "new" ? 1 : 0,
+    subscriptionClass: past ? "renewal" : lead?.subscriptionClass ?? "new",
+    source, sourceOther, subscriptionSource: source, subscriptionSourceOther: sourceOther,
+    pay: 0, ren: 0, lvPaid: 1, nt: person.nt ?? "", c: [0, 0, 0, 0, 0],
+    // The follow-up date and its history go on from where the lead stopped.
+    fd: person.fd ?? "", fh: person.fh ?? [], fu: person.fu, lu: person.lu, followupDoneAt: person.followupDoneAt, ts: stamp
   });
-  clearLinks(draft, formingId);
-  forming.x = 1;
-  forming.xa = stamp;
-  forming.movedToGroupId = group.id;
-  return { groupId: group.id, moved: members.length, error: "" };
+  draft.l.filter((item) => !item.x && sameStudentIdentity(person, item)).forEach((item) => { item.x = 1; item.xa = stamp; });
+  return "";
+}
+
+/** Takes a student out of a forming group and back to the next-round list, on their old card when they had one. */
+export function returnToNextRound(draft: AcademyData, studentId: string, newId: () => string, stamp = Date.now()): void {
+  const student = draft.m.find((item) => item.id === studentId && !item.x);
+  if (!student) return;
+  student.x = 1;
+  student.xa = stamp;
+  // A former customer already has a card there that shows again by itself.
+  if (draft.m.some((item) => !item.x && item.movedToTab === "renewals" && sameStudentIdentity(student, item))) return;
+  const previous = draft.l.filter((item) => sameStudentIdentity(student, item)).sort((a, b) => Number(b.xa ?? b.ts ?? 0) - Number(a.xa ?? a.ts ?? 0))[0];
+  const card: Lead = {
+    ...(previous ?? { st: "مهتم", followupCat: "interested", ts: stamp }),
+    id: previous?.id ?? newId(),
+    profileId: student.profileId || student.id, studentCode: student.studentCode || studentCodeFor(student),
+    n: student.n ?? "", ph: student.ph ?? "", lv: student.lv ?? "", nt: student.nt ?? "",
+    source: student.source ?? "", sourceOther: student.sourceOther ?? "", kind: studentKind(student), subscriptionClass: student.subscriptionClass,
+    fd: student.fd ?? "", fh: student.fh ?? [], fu: student.fu, lu: student.lu, followupDoneAt: student.followupDoneAt,
+    enrollmentType: "group", bucket: "next", source_sheet: "next round", x: 0
+  };
+  if (previous) Object.assign(previous, card); else draft.l.push(card);
+}
+
+export const hasPaymentRecorded = (student: Student): boolean => Number(student.pay) > 0 || Number(student.amount) > 0;
+
+/** Cancels the group and returns its students. Refused while a payment is recorded, so no income disappears. */
+export function dissolveFormingGroup(draft: AcademyData, groupId: string, newId: () => string, stamp = Date.now()): string {
+  const group = formingGroups(draft).find((item) => item.id === groupId);
+  if (!group) return "الجروب ده اتنقل أو اتلغى قبل كده.";
+  const roster = formingRoster(draft, groupId);
+  if (roster.some(hasPaymentRecorded)) return "فيه طلاب مسجل لهم دفع في الجروب ده. انقلهم لجروب تاني أو عدّل الدفع الأول.";
+  roster.forEach((student) => returnToNextRound(draft, student.id, newId, stamp));
+  group.x = 1;
+  group.xa = stamp;
+  return "";
+}
+
+/** Moves the same group, with its students and their payments, into a running round. */
+export function moveFormingToRound(draft: AcademyData, groupId: string, roundId: string, stamp = Date.now()): string {
+  const group = formingGroups(draft).find((item) => item.id === groupId);
+  if (!group) return "الجروب ده اتنقل أو اتلغى قبل كده.";
+  if (!isRoundActive(draft, roundId)) return "اختار راوند شغال الأول.";
+  const roster = formingRoster(draft, groupId);
+  if (!roster.length) return "ضيف طالب واحد على الأقل قبل النقل.";
+  group.r = roundId;
+  // 0, not deleted: merging two devices cannot see a removed field.
+  group.forming = 0;
+  group.formedAt = stamp;
+  roster.forEach((student) => { student.r = roundId; });
+  return "";
 }

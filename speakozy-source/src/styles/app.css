@@ -640,6 +640,6 @@ button.teacher-free__slot.is-free:hover { background: #cdf1da; }
 .forming-row .btn,.forming-row .tag{flex:none}
 .forming-panel{margin:4px 0 14px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#f8fafb}
 .forming-panel .forming-row{background:#fff}.forming-panel .search-input{max-width:none}
-.forming-new{margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.forming-new strong{align-self:center;font-size:13px}
 .forming-list--results{max-height:340px;overflow:auto;overscroll-behavior:contain}
-.forming-badge{background:#e8f0fe;color:#1d4ed8}
+.forming-filter{margin:12px 0 0}.forming-filter .search-input{flex:1 1 200px}
+.forming-card>.roster{margin-top:12px}
