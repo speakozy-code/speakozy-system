@@ -40,6 +40,7 @@ const toData = (raw?: Partial<AcademyData>): AcademyData => ({
   finance: Array.isArray(raw?.finance) ? raw.finance : [],
   teacherHours: Array.isArray(raw?.teacherHours) ? raw.teacherHours : [],
   scripts: Array.isArray(raw?.scripts) ? raw.scripts : [],
+  forming: Array.isArray(raw?.forming) ? raw.forming : [],
   cur: String(raw?.cur ?? "")
 });
 
@@ -109,6 +110,7 @@ export function mergeRemote(local: AcademyData, remote: AcademyData, base?: Acad
   next.m = mergeCollection(next.m, remote.m, base?.m);
   next.l = mergeCollection(next.l, remote.l, base?.l);
   next.scripts = mergeCollection(next.scripts ?? [], remote.scripts ?? [], base?.scripts ?? []);
+  next.forming = mergeCollection(next.forming ?? [], remote.forming ?? [], base?.forming ?? []);
   next.attendance = mergeAttendanceRecords(next.attendance, remote.attendance, base?.attendance);
   if (base && next.cur === base.cur && remote.cur !== base.cur) next.cur = remote.cur;
   else if (!next.cur && remote.cur) next.cur = remote.cur;

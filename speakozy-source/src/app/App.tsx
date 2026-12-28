@@ -5,7 +5,7 @@ import {
   LockKeyhole, LogOut, Menu, MessageSquare, Plus, Redo2, Search, ShieldCheck, Trash2, Undo2, Users, UsersRound, X
 } from "lucide-react";
 import { useAcademy } from "./useAcademy";
-import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, Lead, Profile, RenewalReminderMilestone, Role, Session, Student, StudentDestinationTab, StudentKind, TeacherAccount, WorkScript, WorkScriptKind } from "../domain/types";
+import type { AcademyData, AcademyGroup, AppNotice, AttendanceStatus, FormingGroup, Lead, Profile, RenewalReminderMilestone, Role, Session, Student, StudentDestinationTab, StudentKind, TeacherAccount, WorkScript, WorkScriptKind } from "../domain/types";
 import { canAccessFinance, canAccessMarketingAnalytics, canSeeStudentPayments, isMarketingRole } from "../domain/permissions";
 import { activeAttendanceRecords, activeGroups, activeStudentsOf, archiveTeacher, attendanceFor, attendanceFromIndex, buildAttendanceIndex, type AttendanceIndex, canAddStudentToGroup, colourForGroup, copyStudentForGroup, currentStudentCounts, expenseForMonth, formerStudents, formatDate, formatTime, groupDays, groupLabel, groupStartMinutes, groupTime, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isRoundActive, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, isTerminalLead, leadBucket, leadCategory, leadFollowupDate, LEAD_FOLLOWUP_OPTIONS, LEVEL_COUNTS, LEVELS, live, matchesStudentCode, monthKey, nonArchivedGroups, normalise, runningGroups, parseIsoDate, privateGroupCanAccept, removeStudentAttendance, restoreTeacher, roundName, safeCopy, saveTeacherWeeklyHours, sortLeads, studentKind, studentKindLabel, studentSourceLabel, STUDENT_SOURCES, studentsInNonArchivedGroups, studentsInRound, studentsOf, teacherNames, toIsoDate, uid, uniquePhoneNumbers, WEEKDAYS } from "../domain/utils";
 import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightActiveSessions, feedbackSessionsDue, generateSessions, monthTeacherHours, plannedGroupEndDate, rescheduleGroupPreservingAttendance, rescheduleSession, restoreSession, scheduledSessionsOnDate, sessionsOf, teacherScheduleConflicts, teacherSessionsForMonth, weeklyScheduledHours } from "../domain/schedule";
@@ -13,13 +13,14 @@ import { addTeacherExtraSlot, extraSlotClashes, minutesToTime, removeTeacherExtr
 import { isGroupOperationalToday } from "../domain/lifecycle";
 import { studentJourney } from "../domain/student-journey";
 import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord } from "../domain/customer-stage";
+import { dissolveFormingGroup, formingGroupOf, formingGroups, formingMembers, moveFormingToGroups, type FormingMember } from "../domain/forming";
 import { retentionByMonth } from "../domain/retention";
 import { dataQualityIssues } from "../domain/data-quality";
 import { applyDuplicateCleanup, cleanupBatches, planDuplicateCleanup, REASON_LABELS, undoDuplicateCleanup } from "../domain/duplicate-cleanup";
 import { AUTOMATIC_LEAD_FOLLOWUP_INTERVAL_MS, isAutomaticFollowupDue } from "../domain/followup";
 import type { AccountRow, CloudBackup, PendingAccount } from "../services/cloudRepository";
 
-type Tab = "home" | "report" | "groups" | "private" | "next" | "leads" | "attendance" | "teachers" | "finance" | "retention" | "security" | "marketing" | "scripts";
+type Tab = "home" | "report" | "groups" | "forming" | "private" | "next" | "leads" | "attendance" | "teachers" | "finance" | "retention" | "security" | "marketing" | "scripts";
 
 interface TabDefinition { id: Tab; label: string; icon: ElementType; owner?: boolean; teacher?: boolean }
 const TABS: TabDefinition[] = [
@@ -27,6 +28,7 @@ const TABS: TabDefinition[] = [
   { id: "report", label: "تقرير اليوم", icon: ClipboardCheck },
   { id: "attendance", label: "الحضور", icon: ListChecks },
   { id: "groups", label: "الجروبات", icon: UsersRound },
+  { id: "forming", label: "جروبات بتتجمع", icon: Users },
   { id: "private", label: "البرايفت", icon: LockKeyhole },
   { id: "next", label: "الراوند الجاي", icon: CalendarDays },
   { id: "leads", label: "الليدز", icon: UserRoundIcon },
@@ -585,6 +587,7 @@ function AppShell() {
       {tab === "report" && <ReportView data={data} profile={profile} onOpenAttendance={openAttendance} />}
       {tab === "groups" && profile.role !== "teacher" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate={false} selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
       {tab === "private" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
+      {tab === "forming" && (profile.role === "owner" || profile.role === "admin") && <FormingView data={data} commit={academy.commit} onMoved={(id) => { setSelectedGroup(id); setGroupFocusId(id); chooseTab("groups"); }} />}
       {tab === "next" && <LeadsView data={data} bucket="next" commit={academy.commit} />}
       {tab === "leads" && <LeadsView data={data} bucket="leads" commit={academy.commit} />}
       {tab === "attendance" && <AttendanceView data={data} profile={profile} initialGroup={selectedGroup} onSelected={setSelectedGroup} setAttendance={academy.setAttendance} commit={academy.commit} />}
@@ -1034,6 +1037,8 @@ function ReportView({ data, profile, onOpenAttendance }: { data: AcademyData; pr
 
 type Commit = (mutate: (draft: AcademyData) => void, message?: string) => void;
 
+function needsSchedule(group: AcademyGroup): boolean { return Boolean(group.formedAt) && !group.s && !sessionsOf(group).length; }
+
 function GroupsView({ data, profile, teacherAccounts, isPrivate, selectedGroup, onSelected, onOpenAttendance, commit }: { data: AcademyData; profile: Profile; teacherAccounts: TeacherAccount[]; isPrivate: boolean; selectedGroup: string; onSelected: (id: string) => void; onOpenAttendance: (id?: string) => void; commit: Commit }) {
   const [addMode, setAddMode] = useState(false);
   const [roundFilter, setRoundFilter] = useState(data.cur);
@@ -1055,13 +1060,15 @@ function GroupsView({ data, profile, teacherAccounts, isPrivate, selectedGroup, 
       if (group.on === false || (!group.p && !isRoundActive(data, group.r))) return false;
       if (isTeacherNameArchived(data, group.tc) || normalise(group.tc) !== normalise(profile.teacherName)) return false;
     } else if (!isPrivate) {
+      // Just moved from «جروبات بتتجمع»: it has no dates, so no month would ever show it.
+      if (needsSchedule(group)) return isRoundActive(data, group.r);
       if (!teacherSessionsForMonth([group], roundMonth).some(({ session }) => !session.c)) return false;
       if (selectedRoundFilter && group.r !== selectedRoundFilter) return false;
     }
     return true;
   }).sort((a, b) => isPrivate
     ? Number(!isGroupOperationalToday(a)) - Number(!isGroupOperationalToday(b)) || groupLabel(a).localeCompare(groupLabel(b), "ar")
-    : levelRank(a.lv) - levelRank(b.lv) || String(a.s ?? "").localeCompare(String(b.s ?? "")) || groupLabel(a).localeCompare(groupLabel(b), "ar"));
+    : Number(needsSchedule(b)) - Number(needsSchedule(a)) || levelRank(a.lv) - levelRank(b.lv) || String(a.s ?? "").localeCompare(String(b.s ?? "")) || groupLabel(a).localeCompare(groupLabel(b), "ar"));
   const canEdit = profile.role !== "teacher";
   const runningList = groups.filter((group) => group.on !== false);
   const stoppedList = groups.filter((group) => group.on === false);
@@ -1256,7 +1263,7 @@ function GroupOnOffButton({ group, commit }: { group: AcademyGroup; commit: Comm
 }
 
 function GroupAccordion({ group, data, profile, teacherAccounts, open, onOpen, onOpenAttendance, commit }: { group: AcademyGroup; data: AcademyData; profile: Profile; teacherAccounts: TeacherAccount[]; open: boolean; onOpen: (open: boolean) => void; onOpenAttendance: (id?: string) => void; commit: Commit }) {
-  const roster = activeStudentsOf(data, group.id); const [edit, setEdit] = useState(false);
+  const roster = activeStudentsOf(data, group.id); const [edit, setEdit] = useState(needsSchedule(group));
   const [showAddStudent, setShowAddStudent] = useState(false);
   const summaryRef = useRef<HTMLElement | null>(null);
   const capacity = Number(group.capacity ?? 0);
@@ -1267,9 +1274,9 @@ function GroupAccordion({ group, data, profile, teacherAccounts, open, onOpen, o
     const frame = window.requestAnimationFrame(() => summaryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     return () => window.cancelAnimationFrame(frame);
   }, [open, group.id]);
-  return <details id={`group-record-${group.id}`} className="accordion" open={open} onToggle={(event) => { const isOpen = (event.currentTarget as HTMLDetailsElement).open; if (isOpen) onOpen(true); else if (open) onOpen(false); }}><summary ref={summaryRef} className="accordion__summary"><span className="group-choice__colour" style={{ background: colourForGroup(group) }} /><div className="grow"><h3>{group.p ? "Private · " : ""}{group.lv || "بدون اسم"}{group.on === false && <span className="tag tag--warning level-mismatch">موقوف</span>}{!group.p && roster.some((student) => levelMismatch(student, group)) && <span className="tag tag--danger level-mismatch" role="alert">{roster.filter((student) => levelMismatch(student, group)).length} طالب مستواهم مختلف</span>}</h3><span className="phone">{group.d} · {groupTime(group)} · {teacherDisplayName(data, group.tc)}</span></div>{profile.role !== "teacher" && (() => { const unpaid = roster.filter((student) => !Number(student.pay)).length; const partial = roster.filter((student) => Number(student.pay) === 2).length; return <>{unpaid > 0 && <span className="tag tag--danger unpaid-flag">{unpaid === 1 ? "طالب مدفعش" : unpaid === 2 ? "طالبين مدفعوش" : `${unpaid} طلاب مدفعوش`}</span>}{partial > 0 && <span className="tag tag--warning unpaid-flag">{partial === 1 ? "طالب دفع جزء" : `${partial} دفعوا جزء`}</span>}</>; })()}<span className="group-end-date"><CalendarDays size={14} />{group.s ? `من ${formatDate(group.s)}` : "البداية غير محددة"} · {endDate ? `لحد ${formatDate(endDate)}` : "النهاية غير محددة"}</span><span className="tag">{roster.length} طالب{capacity > 0 ? ` / ${capacity}` : ""}</span><ChevronDown size={17} /></summary><div className="accordion__body">
+  return <details id={`group-record-${group.id}`} className="accordion" open={open} onToggle={(event) => { const isOpen = (event.currentTarget as HTMLDetailsElement).open; if (isOpen) onOpen(true); else if (open) onOpen(false); }}><summary ref={summaryRef} className="accordion__summary"><span className="group-choice__colour" style={{ background: colourForGroup(group) }} /><div className="grow"><h3>{group.p ? "Private · " : ""}{group.lv || "بدون اسم"}{group.on === false && <span className="tag tag--warning level-mismatch">موقوف</span>}{!group.p && roster.some((student) => levelMismatch(student, group)) && <span className="tag tag--danger level-mismatch" role="alert">{roster.filter((student) => levelMismatch(student, group)).length} طالب مستواهم مختلف</span>}</h3><span className="phone">{needsSchedule(group) ? "محتاج مدرس ومواعيد" : `${group.d} · ${groupTime(group)} · ${teacherDisplayName(data, group.tc)}`}</span></div>{profile.role !== "teacher" && (() => { const unpaid = roster.filter((student) => !Number(student.pay)).length; const partial = roster.filter((student) => Number(student.pay) === 2).length; return <>{unpaid > 0 && <span className="tag tag--danger unpaid-flag">{unpaid === 1 ? "طالب مدفعش" : unpaid === 2 ? "طالبين مدفعوش" : `${unpaid} طلاب مدفعوش`}</span>}{partial > 0 && <span className="tag tag--warning unpaid-flag">{partial === 1 ? "طالب دفع جزء" : `${partial} دفعوا جزء`}</span>}</>; })()}<span className="group-end-date"><CalendarDays size={14} />{group.s ? `من ${formatDate(group.s)}` : "البداية غير محددة"} · {endDate ? `لحد ${formatDate(endDate)}` : "النهاية غير محددة"}</span><span className="tag">{roster.length} طالب{capacity > 0 ? ` / ${capacity}` : ""}</span><ChevronDown size={17} /></summary><div className="accordion__body">
     {capacity > 0 && <div className={`group-capacity ${remainingSeats === 0 ? "group-capacity--full" : remainingSeats !== null && remainingSeats <= 2 ? "group-capacity--near" : ""}`}><div><strong>إشغال الجروب</strong><span>{roster.length} من {capacity} · {remainingSeats === 0 ? "مكتمل" : `متاح ${remainingSeats} مقعد`}</span></div><div className="group-capacity__track"><span style={{ width: `${Math.min(100, Math.round(roster.length / capacity * 100))}%` }} /></div></div>}
-    <div className="toolbar"><span className="tag">{groupTime(group)}</span><span style={{ flex: 1 }} /><button className="btn btn--ghost btn--small" onClick={() => onOpenAttendance(group.id)}>فتح الحضور والغياب</button>{profile.role !== "teacher" && <button className="btn btn--ghost btn--small" onClick={() => setEdit((value) => !value)}>تعديل</button>}{profile.role !== "teacher" && <GroupOnOffButton group={group} commit={commit} />}{profile.role !== "teacher" && <button className="btn btn--ghost btn--small" onClick={() => { if (!window.confirm(`أرشفة «${group.lv || "الجروب"}»؟ ستظل بياناته قابلة للاستعادة.`)) return; commit((draft) => { const target = draft.g.find((item) => item.id === group.id); if (target) { target.x = 1; target.xa = Date.now(); } }, "تمت أرشفة الجروب."); onOpen(false); }}>أرشفة</button>}{roster.length > 0 && <button className="btn btn--ghost btn--small" onClick={() => safeCopy(roster.map((student) => student.ph).filter(Boolean).join("\n"))}><Copy size={13} />نسخ الأرقام</button>}</div>
+    <div className="toolbar">{groupTime(group) && <span className="tag">{groupTime(group)}</span>}<span style={{ flex: 1 }} /><button className="btn btn--ghost btn--small" onClick={() => onOpenAttendance(group.id)}>فتح الحضور والغياب</button>{profile.role !== "teacher" && <button className="btn btn--ghost btn--small" onClick={() => setEdit((value) => !value)}>تعديل</button>}{profile.role !== "teacher" && <GroupOnOffButton group={group} commit={commit} />}{profile.role !== "teacher" && <button className="btn btn--ghost btn--small" onClick={() => { if (!window.confirm(`أرشفة «${group.lv || "الجروب"}»؟ ستظل بياناته قابلة للاستعادة.`)) return; commit((draft) => { const target = draft.g.find((item) => item.id === group.id); if (target) { target.x = 1; target.xa = Date.now(); } }, "تمت أرشفة الجروب."); onOpen(false); }}>أرشفة</button>}{roster.length > 0 && <button className="btn btn--ghost btn--small" onClick={() => safeCopy(roster.map((student) => student.ph).filter(Boolean).join("\n"))}><Copy size={13} />نسخ الأرقام</button>}</div>
     {edit && <EditableGroup group={group} data={data} teacherAccounts={teacherAccounts} commit={commit} onClose={() => setEdit(false)} />}
     <div className="section-head"><div><h2>الطلاب</h2><p>{roster.length ? "يمكن تعديل حالة الدفع والتجديد داخل الجروب." : "أضف أول طالب لهذا الجروب."}</p></div></div>
     <div className="roster">{roster.map((student, index) => <StudentRow key={student.id} student={student} index={index} canEditPayment={canSeeStudentPayments(profile.role)} canEditRenewal={profile.role !== "teacher"} commit={commit} data={data} showLevelCount />)}</div>
@@ -1331,7 +1338,7 @@ function EditableGroup({ group, student, data, teacherAccounts, commit, onClose 
   };
   return <div className="group-editor grid-form" role="group" aria-label={group.p ? "تعديل بيانات Private" : "تعديل بيانات الجروب"} style={{ marginBottom: 14 }}>
     <div className="group-editor__heading"><strong>{group.p ? "تعديل بيانات الطالب والجروب" : "تعديل بيانات الجروب"}</strong><p>غيّر بيانات الطالب والجروب من هنا؛ تعديل جلسة مفردة يظل من تبويب الحضور والغياب.</p></div>
-    {group.p && student && <>
+    {Boolean(group.p) && student && <>
       <div className="group-editor__section-title">بيانات الطالب</div>
       <div className="field"><label>اسم الطالب / اسم الجروب</label><input value={studentDraft.n} onChange={(event) => setStudentDraft({ ...studentDraft, n: event.target.value })} /></div>
       <div className="field"><label>رقم الهاتف</label><input dir="ltr" value={studentDraft.ph} onChange={(event) => setStudentDraft({ ...studentDraft, ph: event.target.value })} /></div>
@@ -1339,9 +1346,9 @@ function EditableGroup({ group, student, data, teacherAccounts, commit, onClose 
       <div className="field"><label>ملاحظة الطالب</label><input value={studentDraft.nt} onChange={(event) => setStudentDraft({ ...studentDraft, nt: event.target.value })} /></div><div className="field"><label>تصنيف الطالب</label><select value={studentDraft.kind} onChange={(event) => setStudentDraft({ ...studentDraft, kind: event.target.value as StudentKind })}><option value="new">جديد</option><option value="old">قديم</option><option value="returned">قديم رجع بعد انقطاع</option></select></div><div className="field"><label>مصدر الطالب</label><select value={studentDraft.source} onChange={(event) => setStudentDraft({ ...studentDraft, source: event.target.value })}><option value="">اختر المصدر</option>{STUDENT_SOURCES.map((item) => <option key={item}>{item}</option>)}</select></div>{studentDraft.source === "أخرى" && <div className="field"><label>وصف المصدر</label><input value={studentDraft.sourceOther} onChange={(event) => setStudentDraft({ ...studentDraft, sourceOther: event.target.value })} /></div>}
       <div className="group-editor__section-title">بيانات الجروب</div>
     </>}
-    {group.p && !student && <div className="field"><label>اسم الطالب / اسم الجروب</label><input value={draft.lv} onChange={(event) => setDraft({ ...draft, lv: event.target.value })} /></div>}
+    {Boolean(group.p) && !student && <div className="field"><label>اسم الطالب / اسم الجروب</label><input value={draft.lv} onChange={(event) => setDraft({ ...draft, lv: event.target.value })} /></div>}
     {!group.p && <div className="field"><label>مستوى الجروب</label><select value={draft.lv} onChange={(event) => setDraft({ ...draft, lv: event.target.value })}><option value="">اختر المستوى</option>{legacyLevel && <option value={draft.lv}>{draft.lv} · مستوى سابق</option>}{LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}</select></div>}
-    <div className="field"><label>الأيام</label><select value={draft.d} onChange={(event) => { const d = event.target.value; const auto = eighthSessionDate(d, draft.s); setDraft({ ...draft, d, ...(auto ? { e: auto } : {}) }); }}><option>السبت والثلاثاء</option><option>الأحد والأربعاء</option><option>الاثنين والخميس</option></select></div>
+    <div className="field"><label>الأيام</label><select value={draft.d} onChange={(event) => { const d = event.target.value; const auto = eighthSessionDate(d, draft.s); setDraft({ ...draft, d, ...(auto ? { e: auto } : {}) }); }}>{!draft.d && <option value="">اختر الأيام</option>}<option>السبت والثلاثاء</option><option>الأحد والأربعاء</option><option>الاثنين والخميس</option></select></div>
     <div className="field"><label>المدرس</label><select value={draft.tc} onChange={(event) => setDraft({ ...draft, tc: event.target.value })}><option value="">اختر المدرس</option>{legacyTeacher && <option value={draft.tc}>{isTeacherNameArchived(data, draft.tc) ? "مدرس مؤرشف · التكليف الحالي محفوظ" : `${draft.tc} · مدرس قديم`}</option>}{teachers.map((name) => <option key={name} value={name}>{name}</option>)}</select>{legacyTeacher && <small>الاسم الحالي محفوظ للسجل؛ اختر مدرسًا نشطًا لأي تعيين جديد.</small>}</div>
     {draft.tc && <TeacherFreeTime data={data} teacher={draft.tc} ignoreGroupId={group.id} onPick={(day, from, to) => setDraft((current) => { const pair = ["السبت والثلاثاء", "الأحد والأربعاء", "الاثنين والخميس"].find((option) => groupDays({ d: option } as AcademyGroup).includes(day)); return { ...current, t1: minutesToTime(from), t2: minutesToTime(to), ...(pair ? { d: pair, ...(eighthSessionDate(pair, current.s) ? { e: eighthSessionDate(pair, current.s) } : {}) } : {}) }; })} />}
     <div className="field"><label>من الساعة</label><input type="time" value={draft.t1} onChange={(event) => setDraft({ ...draft, t1: event.target.value })} /></div>
@@ -1901,6 +1908,117 @@ function interestedFirst<T extends { fu?: number; lu?: number; followupDoneAt?: 
   };
 }
 
+function FormingBadge({ record, data }: { record: { formingId?: string }; data: AcademyData }) {
+  const forming = formingGroupOf(record, data);
+  return forming ? <span className="tag forming-badge">في جروب بيتجمع: {forming.lv}{forming.nt ? ` · ${forming.nt}` : ""}</span> : null;
+}
+
+/** The people in «الليدز» and «عملاء الراوند الجاي», each once, without anyone studying now. */
+function waitingCustomers(data: AcademyData): { formerCustomers: Student[]; leadPool: Lead[] } {
+  const formerCustomers = formerCustomerRows(data).filter((student) => !hasActiveStudentEnrollment(student, data));
+  const leadPool = uniqueLeads(live(data.l).filter((lead) => !lead.convertedStudentId && !leadHasStudentRecord(lead, data)))
+    .filter((lead) => !formerCustomers.some((student) => samePerson(student, lead)));
+  return { formerCustomers, leadPool };
+}
+
+function FormingView({ data, commit, onMoved }: { data: AcademyData; commit: Commit; onMoved: (groupId: string) => void }) {
+  const [adding, setAdding] = useState(false);
+  const [level, setLevel] = useState("");
+  const [note, setNote] = useState("");
+  const groups = formingGroups(data).sort((a, b) => levelRank(a.lv) - levelRank(b.lv) || Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0));
+  const available = useMemo<FormingMember[]>(() => {
+    const { formerCustomers, leadPool } = waitingCustomers(data);
+    const taken = formingGroups(data).flatMap((group) => formingMembers(data, group.id));
+    return [
+      ...leadPool.map((record) => ({ kind: "lead" as const, record })),
+      ...formerCustomers.map((record) => ({ kind: "student" as const, record }))
+    ].filter((person) => !taken.some((member) => sameStudentIdentity(member.record, person.record)));
+  }, [data]);
+  const create = (event: FormEvent) => {
+    event.preventDefault();
+    if (!level) return;
+    const forming = { id: uid(), lv: level, nt: note.trim(), createdAt: Date.now() };
+    commit((draft) => { draft.forming = [...(draft.forming ?? []), forming]; }, "تم فتح جروب جديد للتجميع.");
+    setLevel(""); setNote(""); setAdding(false);
+  };
+  return <><PageHead title="جروبات بتتجمع" description="جمّع الطلاب حسب المستوى من غير مدرس ولا مواعيد. لما الجروب يكمل، انقله كله لتبويب الجروبات وحط باقي التفاصيل هناك." actions={<button className="btn" onClick={() => setAdding((open) => !open)}><Plus size={16} />جروب جديد</button>} />
+    {adding && <section className="section"><form className="grid-form" onSubmit={create}>
+      <div className="field"><label htmlFor="forming-level">المستوى</label><select id="forming-level" required value={level} onChange={(event) => setLevel(event.target.value)}><option value="">اختر المستوى</option>{LEVELS.map((item) => <option key={item}>{item}</option>)}</select></div>
+      <div className="field span-2"><label htmlFor="forming-note">ملاحظة (اختياري)</label><input id="forming-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="مثال: عايزين بالليل" /></div>
+      <button className="btn" type="submit">فتح الجروب</button>
+    </form></section>}
+    {groups.length ? groups.map((forming) => <FormingGroupCard key={forming.id} forming={forming} data={data} available={available} commit={commit} onMoved={onMoved} />) : <section className="section"><div className="empty">مفيش جروبات بتتجمع دلوقتي. دوس «جروب جديد» وابدأ ضيف الطلاب.</div></section>}
+  </>;
+}
+
+function FormingGroupCard({ forming, data, available, commit, onMoved }: { forming: FormingGroup; data: AcademyData; available: FormingMember[]; commit: Commit; onMoved: (groupId: string) => void }) {
+  const [panel, setPanel] = useState<"" | "add" | "move" | "edit">("");
+  const [query, setQuery] = useState("");
+  const [person, setPerson] = useState({ n: "", ph: "" });
+  const [message, setMessage] = useState("");
+  const [draftGroup, setDraftGroup] = useState({ lv: forming.lv, nt: forming.nt ?? "" });
+  const rounds = live(data.r).filter((round) => isRoundActive(data, round.id));
+  const [roundId, setRoundId] = useState(() => rounds.some((round) => round.id === data.cur) ? data.cur : rounds[0]?.id ?? "");
+  const members = formingMembers(data, forming.id);
+  const phones = members.map((member) => member.record.ph).filter(Boolean);
+  const nameOf = (member: FormingMember) => displayStudentName(member.record as Student, data);
+  const placeOf = (member: FormingMember) => member.kind === "student" || leadBucket(member.record) === "next" ? "الراوند الجاي" : "الليدز";
+  const toggle = (next: typeof panel) => { setMessage(""); setPanel((current) => current === next ? "" : next); };
+  const search = query.trim();
+  const matches = (record: Lead | Student) => matchesStudentCode(studentCodeFor(record), search)
+    || (!isStudentCodeQuery(search) && (phoneMatches(record.ph, search) || normalise(record.n).includes(normalise(search))));
+  const results = (search ? available.filter((item) => matches(item.record))
+    : available.filter((item) => levelKey(item.record.lv) === levelKey(forming.lv) && !(item.kind === "lead" && isTerminalLead(item.record)))).slice(0, 20);
+  const studying = search ? live(data.m).filter((student) => matches(student) && isActiveStudentEnrollment(student, data)).slice(0, 3) : [];
+  const link = (member: FormingMember, formingId: string, text: string) => commit((draft) => {
+    const target = (member.kind === "lead" ? draft.l : draft.m).find((item) => item.id === member.record.id && !item.x);
+    if (target) target.formingId = formingId;
+  }, text);
+  const remove = (member: FormingMember) => commit((draft) => {
+    // The same person can have an older linked card behind the one shown.
+    [...draft.l, ...draft.m].forEach((item) => { if (item.formingId === forming.id && sameStudentIdentity(item, member.record)) item.formingId = ""; });
+  }, `اتشال ${nameOf(member)} من الجروب، ولسه في ${placeOf(member)}.`);
+  const addNewPerson = (event: FormEvent) => {
+    event.preventDefault();
+    const candidate: Lead = { id: "new-lead", n: person.n.trim(), ph: person.ph.trim() };
+    if (!candidate.n || !candidate.ph) { setMessage("اكتب الاسم ورقم الموبايل."); return; }
+    if (hasActiveStudentEnrollment(candidate, data)) { setMessage("الشخص ده بيدرس في جروب شغال دلوقتي."); return; }
+    const existing = [...live(data.l), ...formerCustomerRows(data)].find((record) => samePerson(candidate, record));
+    if (existing) { setQuery(existing.ph || existing.n || ""); setMessage(formingGroupOf(existing, data) ? "الشخص ده موجود في جروب بيتجمع بالفعل." : "الشخص ده مسجل عندك؛ ضيفه من نتيجة البحث فوق."); return; }
+    const id = uid();
+    commit((draft) => {
+      const past = draft.m.find((student) => !student.x && samePerson(candidate, student));
+      draft.l.push({ id, profileId: past?.profileId || past?.id || id, studentCode: past?.studentCode, kind: past ? "returned" : "new", subscriptionClass: past ? "renewal" : "new", n: candidate.n, ph: candidate.ph, lv: forming.lv, st: "مهتم", followupCat: "interested", bucket: "next", source_sheet: "next round", enrollmentType: "group", ts: Date.now(), formingId: forming.id });
+    }, `تمت إضافة ${candidate.n} للجروب ولعملاء الراوند الجاي.`);
+    setPerson({ n: "", ph: "" }); setMessage("");
+  };
+  const move = () => {
+    let result = { groupId: "", moved: 0, error: "" };
+    commit((draft) => { result = moveFormingToGroups(draft, forming.id, roundId, uid); }, "تم نقل الجروب كله لتبويب الجروبات. كمّل المدرس والمواعيد.");
+    if (result.error) { setMessage(result.error); return; }
+    if (result.groupId) onMoved(result.groupId);
+  };
+  const dissolve = () => {
+    if (!window.confirm(`إلغاء جروب ${forming.lv} اللي بيتجمع؟ الطلاب هيفضلوا في الليدز وعملاء الراوند الجاي زي ما هم.`)) return;
+    commit((draft) => dissolveFormingGroup(draft, forming.id), "تم إلغاء الجروب، والطلاب زي ما هم في أماكنهم.");
+  };
+  return <section className="section forming-card" id={`forming-${forming.id}`}>
+    <div className="section-head"><div><h2>{forming.lv}{forming.nt ? ` · ${forming.nt}` : ""}</h2><p>{members.length === 0 ? "لسه مفيش طلاب" : members.length === 1 ? "طالب واحد" : members.length === 2 ? "طالبين" : members.length <= 10 ? `${members.length} طلاب` : `${members.length} طالب`}</p></div></div>
+    <div className="toolbar"><button className="btn btn--small" disabled={!members.length} onClick={() => toggle("move")}>نقل لتبويب الجروبات</button><button className="btn btn--ghost btn--small" onClick={() => toggle("add")}><Plus size={14} />{panel === "add" ? "إغلاق الإضافة" : "إضافة طالب"}</button>{phones.length > 0 && <button className="btn btn--ghost btn--small" onClick={() => void safeCopy(phones.join("\n"))}><Copy size={13} />نسخ الأرقام</button>}<button className="btn btn--ghost btn--small" onClick={() => { setDraftGroup({ lv: forming.lv, nt: forming.nt ?? "" }); toggle("edit"); }}>تعديل</button><button className="btn btn--ghost btn--small" onClick={dissolve}>إلغاء الجروب</button></div>
+    {panel === "move" && <div className="forming-panel grid-form"><div className="field"><label htmlFor={`forming-round-${forming.id}`}>هينزل في راوند</label><select id={`forming-round-${forming.id}`} value={roundId} onChange={(event) => setRoundId(event.target.value)}>{!rounds.length && <option value="">مفيش راوند شغال</option>}{rounds.map((round) => <option key={round.id} value={round.id}>{roundName(round)}</option>)}</select></div><button className="btn" disabled={!roundId} onClick={move}>نقل الجروب كله ({members.length})</button></div>}
+    {panel === "edit" && <div className="forming-panel grid-form"><div className="field"><label>المستوى</label><select aria-label="مستوى الجروب" value={draftGroup.lv} onChange={(event) => setDraftGroup({ ...draftGroup, lv: event.target.value })}>{LEVELS.map((item) => <option key={item}>{item}</option>)}</select></div><div className="field span-2"><label>ملاحظة</label><input aria-label="ملاحظة الجروب" value={draftGroup.nt} onChange={(event) => setDraftGroup({ ...draftGroup, nt: event.target.value })} /></div><button className="btn" onClick={() => { commit((draft) => { const target = (draft.forming ?? []).find((item) => item.id === forming.id); if (target) Object.assign(target, { lv: draftGroup.lv, nt: draftGroup.nt.trim() }); }, "تم حفظ التعديل."); setPanel(""); }}>حفظ</button></div>}
+    {panel === "add" && <div className="forming-panel">
+      <input className="search-input" aria-label="بحث عن طالب" placeholder="ابحث بالاسم أو الرقم أو كود SPK" value={query} onChange={(event) => { setQuery(event.target.value); setMessage(""); }} />
+      <p className="quality-more">{search ? "نتايج من الليدز وعملاء الراوند الجاي:" : `ناس مستواها ${forming.lv} من الليدز وعملاء الراوند الجاي:`}</p>
+      <div className="forming-list forming-list--results">{results.map((item) => <div className="forming-row" key={`${item.kind}-${item.record.id}`}><div className="grow"><strong>{nameOf(item)}</strong><small><bdi dir="ltr">{item.record.ph || "بدون رقم"}</bdi> · {placeOf(item)}</small></div><span className={`tag ${levelKey(item.record.lv) === levelKey(forming.lv) ? "" : "tag--warning"}`}>{item.record.lv || "بدون مستوى"}</span><button className="btn btn--small" onClick={() => link(item, forming.id, `تمت إضافة ${nameOf(item)} للجروب.`)}>إضافة</button></div>)}{!results.length && <div className="empty">{search ? "مفيش حد مطابق متاح للإضافة." : "مفيش حد بنفس المستوى. ابحث بالاسم أو الرقم."}</div>}</div>
+      {studying.map((student) => <p className="notice" key={student.id}>{student.n} بيدرس في جروب شغال دلوقتي، ويتضاف بعد ما جروبه يخلص.</p>)}
+      <form className="grid-form forming-new" onSubmit={addNewPerson}><strong className="span-2">أو شخص جديد مش مسجل</strong><div className="field"><label>الاسم</label><input aria-label="اسم الشخص الجديد" value={person.n} onChange={(event) => setPerson({ ...person, n: event.target.value })} /></div><div className="field"><label>رقم الموبايل</label><input aria-label="رقم الشخص الجديد" dir="ltr" value={person.ph} onChange={(event) => setPerson({ ...person, ph: event.target.value })} /></div><button className="btn btn--ghost" type="submit">إضافة شخص جديد</button></form>
+    </div>}
+    {message && <p className="notice notice--warning" role="status">{message}</p>}
+    <div className="forming-list">{members.map((member) => <div className="forming-row" key={`${member.kind}-${member.record.id}`}><div className="grow"><strong>{nameOf(member)}</strong><small><bdi dir="ltr">{member.record.ph || "بدون رقم"}</bdi> · {placeOf(member)}{member.record.nt ? ` · ${member.record.nt}` : ""}</small></div><span className={`tag ${levelKey(member.record.lv) === levelKey(forming.lv) ? "" : "tag--warning"}`}>{member.record.lv || "بدون مستوى"}</span><button className="btn btn--ghost btn--icon" aria-label={`شيل ${nameOf(member)} من الجروب`} title="شيل من الجروب" onClick={() => remove(member)}><X size={15} /></button></div>)}</div>
+  </section>;
+}
+
 function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next" | "leads"; commit: Commit }) {
   const [showForm, setShowForm] = useState(false);
   const [query, setQuery] = useState("");
@@ -1912,12 +2030,7 @@ function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next"
   const matchesCustomerQuery = (name: string, phone: string, extra = "", code = "") => `${name} ${phone} ${extra}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())
     || Boolean(!isStudentCodeQuery(query) && phoneMatches(phone, query))
     || matchesStudentCode(code, query);
-  const { formerCustomers, leadPool } = useMemo(() => {
-    const former = formerCustomerRows(data).filter((student) => !hasActiveStudentEnrollment(student, data));
-    const pool = uniqueLeads(live(data.l).filter((lead) => !lead.convertedStudentId && !leadHasStudentRecord(lead, data)))
-      .filter((lead) => !former.some((student) => samePerson(student, lead)));
-    return { formerCustomers: former, leadPool: pool };
-  }, [data]);
+  const { formerCustomers, leadPool } = useMemo(() => waitingCustomers(data), [data]);
   const formerRows = bucket === "next" ? formerCustomers : [];
   const visibleFormerRows = formerRows
     .filter((student) => !statusFilter || leadFollowupValue(student) === statusFilter)
@@ -2107,7 +2220,7 @@ function LeadCard({ lead, data, commit, toneIndex }: { lead: Lead; data: Academy
   const phone = lead.ph || linkedSource?.ph || "";
   return <div id={`lead-record-${lead.id}`} className={`entity-card prospect-card ${toneIndex % 2 ? "prospect-card--gray" : "prospect-card--light"}`}>
     <div className="student-card__summary crm-card-summary">
-      <div className="student-card__identity"><StudentNameWithNote name={displayName} note={lead.nt} /><DuplicateFlag record={lead} data={data} /><div className="student-card__phone-line"><bdi className="phone-number" dir="ltr">{phone || "بدون رقم"}</bdi>{phone && <button type="button" className="btn btn--ghost btn--small student-card__copy-phone" onClick={() => void copy(phone, "رقم الهاتف")} aria-label="نسخ رقم الهاتف" title="نسخ رقم الهاتف"><Copy size={13} /></button>}</div></div>
+      <div className="student-card__identity"><StudentNameWithNote name={displayName} note={lead.nt} /><DuplicateFlag record={lead} data={data} /><FormingBadge record={lead} data={data} /><div className="student-card__phone-line"><bdi className="phone-number" dir="ltr">{phone || "بدون رقم"}</bdi>{phone && <button type="button" className="btn btn--ghost btn--small student-card__copy-phone" onClick={() => void copy(phone, "رقم الهاتف")} aria-label="نسخ رقم الهاتف" title="نسخ رقم الهاتف"><Copy size={13} /></button>}</div></div>
       <span className="tag student-card__level">{visibleLevel(lead.lv) || lead.lv || "بدون Level"}</span>
       <button type="button" className="tag tag--muted student-system-id code-copy" title="نسخ كود العميل" onClick={() => void copy(code, "كود العميل")}><bdi dir="ltr">{code}</bdi><Copy size={12} /></button>
       <button type="button" className="btn btn--ghost btn--small student-card__copy-all" onClick={() => void copy([displayName, phone, lead.lv || "", code].join("\t"), "بيانات العميل")}><Copy size={13} />نسخ البيانات</button>
@@ -2172,7 +2285,7 @@ function FormerCustomerCard({ student, data, commit, canEdit }: { student: Stude
   };
   return <article id={"student-record-" + student.id} className="former-customer-card">
     <div className="student-card__summary former-card-summary">
-      <div className="student-card__identity"><StudentNameWithNote name={displayStudentName(student, data)} note={student.nt} /><DuplicateFlag record={student} data={data} /><div className="student-card__phone-line">{student.ph ? <button type="button" className="phone phone-number former-customer-phone" dir="ltr" onClick={() => void copy(student.ph ?? "", "رقم الهاتف")}><bdi dir="ltr">{student.ph}</bdi><Copy size={12} /></button> : <span className="phone">بدون رقم</span>}</div></div>
+      <div className="student-card__identity"><StudentNameWithNote name={displayStudentName(student, data)} note={student.nt} /><DuplicateFlag record={student} data={data} /><FormingBadge record={student} data={data} /><div className="student-card__phone-line">{student.ph ? <button type="button" className="phone phone-number former-customer-phone" dir="ltr" onClick={() => void copy(student.ph ?? "", "رقم الهاتف")}><bdi dir="ltr">{student.ph}</bdi><Copy size={12} /></button> : <span className="phone">بدون رقم</span>}</div></div>
       <span className="tag student-card__level">{student.lv || "بدون Level"}</span>
       <button type="button" className="tag tag--muted student-system-id code-copy" title="نسخ كود العميل" onClick={() => void copy(studentCodeFor(student), "كود العميل")}><bdi dir="ltr">{studentCodeFor(student)}</bdi><Copy size={12} /></button>
       <button type="button" className="btn btn--ghost btn--small student-card__copy-all" onClick={() => void copy([displayStudentName(student, data), student.ph || "", student.lv || "", studentCodeFor(student)].join("\t"), "بيانات الطالب")}><Copy size={13} />نسخ البيانات</button>
@@ -2833,7 +2946,8 @@ interface ArchiveItem {
 }
 
 function mergeBackup(draft: AcademyData, value: Partial<AcademyData>) {
-  const keys = ["r", "g", "m", "l", "attendance", "teacherAbsences", "finance", "teacherHours", "scripts"] as const;
+  const keys = ["r", "g", "m", "l", "attendance", "teacherAbsences", "finance", "teacherHours", "scripts", "forming"] as const;
+  draft.forming ??= [];
   keys.forEach((key) => {
     const destination = draft[key] as unknown[];
     const incoming = Array.isArray(value[key]) ? value[key] as unknown[] : [];

@@ -633,3 +633,13 @@ button.teacher-free__slot.is-free:hover { background: #cdf1da; }
 .page-lock:disabled .btn:disabled,.page-lock:disabled .icon-btn:disabled{opacity:1}
 .page-lock:disabled :disabled,.page-lock:disabled button{cursor:progress}
 .sync-note{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:var(--teal-soft);color:#0b5c43;font-size:13px}
+/* جروبات بتتجمع */
+.forming-list{display:grid;gap:8px;margin-top:12px}
+.forming-row{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fbfcfd}
+.forming-row .grow{flex:1;min-width:0}.forming-row strong{display:block;overflow-wrap:anywhere;font-size:14px}.forming-row small{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.forming-row .btn,.forming-row .tag{flex:none}
+.forming-panel{margin:4px 0 14px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#f8fafb}
+.forming-panel .forming-row{background:#fff}.forming-panel .search-input{max-width:none}
+.forming-new{margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}.forming-new strong{align-self:center;font-size:13px}
+.forming-list--results{max-height:340px;overflow:auto;overscroll-behavior:contain}
+.forming-badge{background:#e8f0fe;color:#1d4ed8}
