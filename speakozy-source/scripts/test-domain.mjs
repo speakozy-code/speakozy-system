@@ -87,6 +87,10 @@ try {
     assert.equal(forming.dissolveFormingGroup(closed, "f1", newId, 6), "");
     assert.equal(closed.l.length, 1); assert.ok(!closed.l[0].x && closed.l[0].bucket === "next" && closed.l[0].fh[0] === "called", "the same card comes back");
     assert.ok(!closed.m[1].x && !stage.hasActiveStudentEnrollment(closed.m[1], closed), "a former customer shows again without a second card");
+    const early = make(); early.g.pop(); early.forming = [{ id: "e1", lv: "E2", nt: "x", createdAt: 3 }, { id: "e2", lv: "E1", x: 1 }]; early.l[0].formingId = "e1";
+    assert.equal(forming.convertEarlyFormingGroups(early, 5), true);
+    assert.deepEqual([forming.formingGroups(early).map((group) => group.id), forming.formingRoster(early, "e1").map((item) => [item.id, item.n, item.fd]), early.l[0].x, early.forming], [["e1"], [["forming-l1", "Lead", "2030-01-01"]], 1, []]);
+    assert.equal(forming.convertEarlyFormingGroups(early, 6), false, "conversion runs once");
   }
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
   const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot, extraSlotClashes } = require(join(tempRoot, "domain/teacher-availability.js"));

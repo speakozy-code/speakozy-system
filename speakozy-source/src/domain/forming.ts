@@ -99,3 +99,20 @@ export function moveFormingToRound(draft: AcademyData, groupId: string, roundId:
   roster.forEach((student) => { student.r = roundId; });
   return "";
 }
+
+/**
+ * The first release (28 Dec 2026) kept these groups in `data.forming` and only linked people by `formingId`.
+ * Turns any of those into real forming groups. The ids are fixed, so two devices doing it at once agree.
+ */
+export function convertEarlyFormingGroups(data: AcademyData, stamp = Date.now()): boolean {
+  const early = Array.isArray(data.forming) ? data.forming as { id: string; lv?: string; nt?: string; createdAt?: number; x?: number }[] : [];
+  if (!early.length) return false;
+  early.filter((old) => !old.x && !data.g.some((group) => group.id === old.id)).forEach((old) => {
+    data.g.push(newFormingGroup(old.id, old.lv ?? "", old.nt ?? "", old.createdAt ?? stamp));
+    [...live(data.l), ...live(data.m)].filter((person) => person.formingId === old.id).forEach((person) => {
+      enrolInForming(data, old.id, person, () => `forming-${person.id}`, stamp);
+    });
+  });
+  data.forming = [];
+  return true;
+}
