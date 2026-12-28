@@ -20,6 +20,7 @@ const modules = [
   ["src/domain/demo.ts", "domain/demo.js"],
   ["src/domain/retention.ts", "domain/retention.js"],
   ["src/domain/customer-stage.ts", "domain/customer-stage.js"],
+  ["src/domain/forming.ts", "domain/forming.js"],
   ["src/domain/student-journey.ts", "domain/student-journey.js"],
   ["src/domain/teacher-availability.ts", "domain/teacher-availability.js"],
   ["src/domain/duplicate-cleanup.ts", "domain/duplicate-cleanup.js"],
@@ -51,6 +52,32 @@ try {
   const { buildAttendanceIndex, attendanceFromIndex, toIsoDate, privateGroupCanAccept, canAddStudentToGroup, copyStudentForGroup, attendanceKey, attendanceFor, activeAttendanceRecords, activeGroups, archiveTeacher, canAssignTeacher, currentStudentCounts, deleteTeacher, ensureStudentCodes, expenseForMonth, formerStudents, incomeForMonth, incomeStudentsByKindForMonth, incomeStudentsForMonth, isEnrolledStudent, isStudentCodeQuery, isTeacherArchived, isTeacherDeleted, isTeacherNameArchived, LEVELS, LEVEL_COUNTS, matchesStudentCode, normalizeStudentCode, nonArchivedGroups, runningGroups, removeStudentAttendance, restoreTeacher, saveTeacherWeeklyHours, studentKind, studentKindLabel, studentSourceLabel, studentsInNonArchivedGroups, studentsInRound, teacherNames, totalCurrentStudents, uniquePhoneNumbers } = require(join(tempRoot, "domain/utils.js"));
   const { retentionByMonth } = require(join(tempRoot, "domain/retention.js"));
   const { planDuplicateCleanup, applyDuplicateCleanup, undoDuplicateCleanup, cleanupBatches } = require(join(tempRoot, "domain/duplicate-cleanup.js"));
+  {
+    const { formingMembers, dissolveFormingGroup, moveFormingToGroups } = require(join(tempRoot, "domain/forming.js"));
+    const make = () => ({
+      r: [{ id: "r1", on: true }, { id: "r0", on: false }], cur: "r1",
+      g: [{ id: "old", r: "r0", lv: "E 1", d: "السبت والثلاثاء", s: "2020-01-04", e: "2020-02-01" }, { id: "run", r: "r1", lv: "E 1" }],
+      m: [{ id: "s1", g: "old", r: "r0", n: "Past", ph: "01000000001", ren: 2, kind: "new" }, { id: "s1c", copiedFromStudentId: "s1", profileId: "s1", g: "old", r: "r0", n: "Past", ph: "01000000001", movedToTab: "renewals", formingId: "f1" }],
+      l: [{ id: "l1", n: "Lead", ph: "01000000002", lv: "E 2", source: "TikTok", nt: "note", formingId: "f1" }, { id: "l2", n: "Other", ph: "01000000003", formingId: "" }],
+      forming: [{ id: "f1", lv: "E 2" }], attendance: [{ date: "2020-01-04", gid: "old", mid: "s1", status: "present", updatedAt: 1 }], teacherAbsences: [], finance: [], teacherHours: [], scripts: []
+    });
+    let next = 0; const newId = () => `n${++next}`;
+    const data = make();
+    assert.deepEqual(formingMembers(data, "f1").map((item) => item.record.id), ["l1", "s1c"]);
+    assert.ok(moveFormingToGroups(data, "f1", "r0", newId).error, "a stopped round is refused");
+    assert.deepEqual(data, make(), "a refused move changes nothing");
+    const result = moveFormingToGroups(data, "f1", "r1", newId, 5);
+    const roster = data.m.filter((item) => item.g === result.groupId);
+    assert.equal(result.moved, 2); assert.equal(roster.length, 2);
+    assert.deepEqual(roster.map((item) => [item.n, item.ph, item.lv, item.kind, item.pay]), [["Lead", "01000000002", "E 2", "new", 0], ["Past", "01000000001", "E 2", "old", 0]]);
+    assert.equal(data.l[0].x, 1); assert.ok(!data.l[1].x); assert.equal(data.m[1].x, 1);
+    assert.ok(!data.m[0].x && data.attendance.length === 1, "the finished round keeps its student and attendance");
+    assert.equal(data.forming[0].x, 1); assert.ok(moveFormingToGroups(data, "f1", "r1", newId).error, "it cannot be moved twice");
+    const joined = make(); joined.m.push({ id: "live", g: "run", r: "r1", n: "Lead", ph: "01000000002" });
+    assert.deepEqual(formingMembers(joined, "f1").map((item) => item.record.id), ["s1c"], "someone already studying is not waiting");
+    const closed = make(); dissolveFormingGroup(closed, "f1");
+    assert.ok(closed.l.every((item) => !item.x && item.formingId === "") && !closed.m[1].x, "closing keeps everyone in their list");
+  }
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
   const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot, extraSlotClashes } = require(join(tempRoot, "domain/teacher-availability.js"));
   const { customerStage, findLiveDuplicates, hasActiveStudentEnrollment, endedPrivateWithoutPlace, outsideDuplicates } = require(join(tempRoot, "domain/customer-stage.js"));
