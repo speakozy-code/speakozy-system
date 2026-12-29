@@ -53,30 +53,44 @@ try {
   const { retentionByMonth } = require(join(tempRoot, "domain/retention.js"));
   const { planDuplicateCleanup, applyDuplicateCleanup, undoDuplicateCleanup, cleanupBatches } = require(join(tempRoot, "domain/duplicate-cleanup.js"));
   {
-    const { formingMembers, dissolveFormingGroup, moveFormingToGroups } = require(join(tempRoot, "domain/forming.js"));
+    const forming = require(join(tempRoot, "domain/forming.js"));
+    const utils = require(join(tempRoot, "domain/utils.js"));
+    const stage = require(join(tempRoot, "domain/customer-stage.js"));
+    let next = 0; const newId = () => `n${++next}`;
     const make = () => ({
       r: [{ id: "r1", on: true }, { id: "r0", on: false }], cur: "r1",
-      g: [{ id: "old", r: "r0", lv: "E 1", d: "السبت والثلاثاء", s: "2020-01-04", e: "2020-02-01" }, { id: "run", r: "r1", lv: "E 1" }],
-      m: [{ id: "s1", g: "old", r: "r0", n: "Past", ph: "01000000001", ren: 2, kind: "new" }, { id: "s1c", copiedFromStudentId: "s1", profileId: "s1", g: "old", r: "r0", n: "Past", ph: "01000000001", movedToTab: "renewals", formingId: "f1" }],
-      l: [{ id: "l1", n: "Lead", ph: "01000000002", lv: "E 2", source: "TikTok", nt: "note", formingId: "f1" }, { id: "l2", n: "Other", ph: "01000000003", formingId: "" }],
-      forming: [{ id: "f1", lv: "E 2" }], attendance: [{ date: "2020-01-04", gid: "old", mid: "s1", status: "present", updatedAt: 1 }], teacherAbsences: [], finance: [], teacherHours: [], scripts: []
+      g: [{ id: "old", r: "r0", lv: "E1", d: "السبت والثلاثاء", s: "2020-01-04", e: "2020-02-01" }, { id: "run", r: "r1", lv: "E1" }, forming.newFormingGroup("f1", "E2", "", 1)],
+      m: [{ id: "s1", g: "old", r: "r0", n: "Past", ph: "01000000001", kind: "new", ren: 2 }, { id: "s1c", copiedFromStudentId: "s1", profileId: "s1", g: "old", r: "r0", n: "Past", ph: "01000000001", formerAt: 1, movedToTab: "renewals", ren: 2, kind: "new" }],
+      l: [{ id: "l1", n: "Lead", ph: "01000000002", lv: "E2", source: "TikTok", nt: "note", fd: "2030-01-01", fh: ["called"], ts: 1 }],
+      attendance: [{ date: "2020-01-04", gid: "old", mid: "s1", status: "present", updatedAt: 1 }], teacherAbsences: [], finance: [], teacherHours: [], scripts: []
     });
-    let next = 0; const newId = () => `n${++next}`;
     const data = make();
-    assert.deepEqual(formingMembers(data, "f1").map((item) => item.record.id), ["l1", "s1c"]);
-    assert.ok(moveFormingToGroups(data, "f1", "r0", newId).error, "a stopped round is refused");
-    assert.deepEqual(data, make(), "a refused move changes nothing");
-    const result = moveFormingToGroups(data, "f1", "r1", newId, 5);
-    const roster = data.m.filter((item) => item.g === result.groupId);
-    assert.equal(result.moved, 2); assert.equal(roster.length, 2);
-    assert.deepEqual(roster.map((item) => [item.n, item.ph, item.lv, item.kind, item.pay]), [["Lead", "01000000002", "E 2", "new", 0], ["Past", "01000000001", "E 2", "old", 0]]);
-    assert.equal(data.l[0].x, 1); assert.ok(!data.l[1].x); assert.equal(data.m[1].x, 1);
+    assert.equal(forming.enrolInForming(data, "f1", data.l[0], newId, 5), "");
+    assert.equal(forming.enrolInForming(data, "f1", data.m[1], newId, 5), "");
+    const [lead, past] = forming.formingRoster(data, "f1");
+    assert.deepEqual([lead.n, lead.source, lead.nt, lead.fd, lead.fh, lead.kind, lead.pay], ["Lead", "TikTok", "note", "2030-01-01", ["called"], "new", 0], "everything known about a lead goes with them");
+    assert.deepEqual([past.n, past.kind, past.subscriptionClass, past.profileId], ["Past", "old", "renewal", "s1"]);
+    assert.equal(data.l[0].x, 1); assert.ok(stage.hasActiveStudentEnrollment(past, data), "a forming group is their one live place");
+    assert.ok(forming.enrolInForming(data, "f1", make().l[0], newId), "nobody is added twice");
+    assert.ok(!utils.nonArchivedGroups(data).some((group) => group.id === "f1") && utils.currentStudentCounts(data).total === 0, "it is not a running class");
+    lead.amount = 750; lead.pay = 1; lead.paidAt = "2026-12-28";
+    assert.equal(utils.incomeForMonth(data, "2026-12"), 750, "money paid while gathering is income");
+    assert.ok(forming.dissolveFormingGroup(data, "f1", newId), "a group with payments is not cancelled");
+    assert.ok(forming.moveFormingToRound(data, "f1", "r0"), "a stopped round is refused");
+    assert.equal(forming.moveFormingToRound(data, "f1", "r1", 9), "");
+    assert.deepEqual(utils.activeStudentsOf(data, "f1").map((item) => [item.id, item.r, item.pay]), [[lead.id, "r1", 1], [past.id, "r1", 0]]);
+    assert.ok(utils.activeGroups(data).some((group) => group.id === "f1") && forming.formingGroups(data).length === 0);
+    assert.equal(utils.incomeForMonth(data, "2026-12"), 750);
     assert.ok(!data.m[0].x && data.attendance.length === 1, "the finished round keeps its student and attendance");
-    assert.equal(data.forming[0].x, 1); assert.ok(moveFormingToGroups(data, "f1", "r1", newId).error, "it cannot be moved twice");
-    const joined = make(); joined.m.push({ id: "live", g: "run", r: "r1", n: "Lead", ph: "01000000002" });
-    assert.deepEqual(formingMembers(joined, "f1").map((item) => item.record.id), ["s1c"], "someone already studying is not waiting");
-    const closed = make(); dissolveFormingGroup(closed, "f1");
-    assert.ok(closed.l.every((item) => !item.x && item.formingId === "") && !closed.m[1].x, "closing keeps everyone in their list");
+    const closed = make();
+    forming.enrolInForming(closed, "f1", closed.l[0], newId, 5); forming.enrolInForming(closed, "f1", closed.m[1], newId, 5);
+    assert.equal(forming.dissolveFormingGroup(closed, "f1", newId, 6), "");
+    assert.equal(closed.l.length, 1); assert.ok(!closed.l[0].x && closed.l[0].bucket === "next" && closed.l[0].fh[0] === "called", "the same card comes back");
+    assert.ok(!closed.m[1].x && !stage.hasActiveStudentEnrollment(closed.m[1], closed), "a former customer shows again without a second card");
+    const early = make(); early.g.pop(); early.forming = [{ id: "e1", lv: "E2", nt: "x", createdAt: 3 }, { id: "e2", lv: "E1", x: 1 }]; early.l[0].formingId = "e1";
+    assert.equal(forming.convertEarlyFormingGroups(early, 5), true);
+    assert.deepEqual([forming.formingGroups(early).map((group) => group.id), forming.formingRoster(early, "e1").map((item) => [item.id, item.n, item.fd]), early.l[0].x, early.forming], [["e1"], [["forming-l1", "Lead", "2030-01-01"]], 1, []]);
+    assert.equal(forming.convertEarlyFormingGroups(early, 6), false, "conversion runs once");
   }
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
   const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot, extraSlotClashes } = require(join(tempRoot, "domain/teacher-availability.js"));

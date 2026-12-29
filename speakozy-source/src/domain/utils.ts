@@ -100,9 +100,14 @@ export function isRoundActive(data: AcademyData, id: string): boolean {
   return Boolean(round && !round.x && !round.pl && round.on !== false);
 }
 
+/** `r` of a group still being gathered; it is not a real round. */
+export const FORMING_ROUND = "forming";
+export const isFormingGroup = (group?: Pick<AcademyGroup, "forming">): boolean => Boolean(group?.forming);
+
+/** Groups that really exist as classes. One still being gathered (see forming.ts) is not one yet. */
 export function nonArchivedGroups(data: AcademyData): AcademyGroup[] {
   const archivedRounds = new Set(data.r.filter((round) => Boolean(round.x)).map((round) => round.id));
-  return live(data.g).filter((group) => !group.x && !archivedRounds.has(group.r));
+  return live(data.g).filter((group) => !group.x && !isFormingGroup(group) && !archivedRounds.has(group.r));
 }
 
 /** Groups/Private that were not stopped («إيقاف الجروب»). A stopped one disappears from teacher hours, schedules,
@@ -503,7 +508,8 @@ export function incomeMonthOf(student: Student, group: AcademyGroup): string {
 }
 
 export function incomeStudentsForMonth(data: AcademyData, month: string): { student: Student; group: AcademyGroup }[] {
-  const groups = nonArchivedGroups(data);
+  // Money paid while the group is still being gathered is income too.
+  const groups = [...nonArchivedGroups(data), ...live(data.g).filter(isFormingGroup)];
   const byId = new Map(groups.map((group) => [group.id, group]));
   return live(data.m).flatMap((student) => {
     const group = byId.get(student.g);

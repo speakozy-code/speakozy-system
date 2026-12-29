@@ -8,6 +8,7 @@ import { canAccessFinance, isMarketingRole } from "../domain/permissions";
 import { deleteTeacher, ensureStudentCodes, pruneOrphanAttendance } from "../domain/utils";
 import { applyAttendanceDeltas } from "../domain/attendance-deltas";
 import { addAutomaticFormerCustomerCopies } from "../domain/automatic-former-copies";
+import { convertEarlyFormingGroups } from "../domain/forming";
 import { previewData } from "../domain/demo";
 
 type Phase = "loading" | "signed-out" | "ready" | "error";
@@ -149,8 +150,10 @@ export function useAcademy() {
         const loaded = await repo.load(keepCached ? cachedProfile?.role : undefined);
         if (attemptId !== loadAttempt.current) return;
         const combined = canAccessFinance(loaded.profile.role) ? loaded.data : { ...loaded.data, finance: [] };
+        const isStaff = loaded.profile.role === "owner" || loaded.profile.role === "admin";
+        const convertedForming = isStaff && convertEarlyFormingGroups(combined);
         const migratedCodes = ensureStudentCodes(combined);
-        if (migratedCodes && (loaded.profile.role === "owner" || loaded.profile.role === "admin") && !import.meta.env.DEV) {
+        if ((migratedCodes || convertedForming) && isStaff && !import.meta.env.DEV) {
           try { await repo.save(combined); }
           catch (migrationError) { console.warn("Student-code migration will be retried on a later save", migrationError); }
         }

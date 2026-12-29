@@ -1,6 +1,6 @@
 import type { AcademyData, Lead, Student } from "./types";
 import { isGroupOperationalToday } from "./lifecycle";
-import { isEnrolledStudent, isRoundActive, leadBucket, live, normalise } from "./utils";
+import { isEnrolledStudent, isRoundActive, leadBucket, live, normalise, isFormingGroup } from "./utils";
 
 /**
  * One place that decides where a customer lives right now.
@@ -80,6 +80,8 @@ export function isActiveStudentEnrollment(student: Student, data: AcademyData): 
   const group = data.g.find((item) => item.id === student.g);
   if (!group || group.x || !isGroupOperationalToday(group)) return false;
   if (group.on === false) return false;
+  // Someone placed in a group being gathered has their one live place there.
+  if (isFormingGroup(group)) return true;
   return group.p ? true : isRoundActive(data, group.r);
 }
 
