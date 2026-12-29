@@ -363,6 +363,8 @@ function deriveNotices(data: AcademyData, role: Role, teacherName?: string): App
     if (renewalReminderProfiles.has(identity)) return;
     const due = String(student.fd ?? "");
     if (due && due > today) return;
+    // Studying now: their next-round card is hidden, so it must not remind either.
+    if (hasActiveStudentEnrollment(student, data)) return;
     const group = groupMap.get(student.g);
     const dueText = due && due <= today ? `متابعة مستحقة ${formatDate(due)}` : "متابعة دورية كل أسبوع (مهتم)";
     if ((due && due <= today) || (String(student.followupCat ?? "") === "interested" && followupDueEverySevenDays(student, due, now, today))) {
