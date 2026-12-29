@@ -85,6 +85,20 @@ export function isActiveStudentEnrollment(student: Student, data: AcademyData): 
   return group.p ? true : isRoundActive(data, group.r);
 }
 
+/**
+ * A student who is really studying now (running group or Private) is never hidden from it;
+ * any copy outside (former customers / next round / leads) is the one that gets hidden.
+ */
+export function isListedInFormerCustomers(student: Student, data: AcademyData): boolean {
+  if (isActiveStudentEnrollment(student, data)) return false;
+  return data.m.some((copy) => !copy.x && copy.movedToTab === "renewals" && copy.copiedFromStudentId === student.id);
+}
+
+/** The students a teacher account receives: the same roster the admin sees in the attendance table. */
+export function teacherVisibleStudents(data: AcademyData): Student[] {
+  return data.m.filter((student) => !student.x && isEnrolledStudent(student) && !isListedInFormerCustomers(student, data));
+}
+
 export function activeEnrollmentsOf(person: PersonRecord, data: AcademyData): Student[] {
   return live(data.m).filter((student) => sameStudentIdentity(person, student) && isActiveStudentEnrollment(student, data));
 }

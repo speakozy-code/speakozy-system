@@ -92,6 +92,13 @@ try {
     assert.deepEqual([forming.formingGroups(early).map((group) => group.id), forming.formingRoster(early, "e1").map((item) => [item.id, item.n, item.fd]), early.l[0].x, early.forming], [["e1"], [["forming-l1", "Lead", "2030-01-01"]], 1, []]);
     assert.equal(forming.convertEarlyFormingGroups(early, 6), false, "conversion runs once");
   }
+  {
+    const { teacherVisibleStudents } = require(join(tempRoot, "domain/customer-stage.js"));
+    const data = { r: [{ id: "on", on: true }, { id: "off", on: false }], g: [{ id: "now", r: "on" }, { id: "done", r: "off" }], l: [],
+      m: [{ id: "a", g: "now", n: "A", ph: "01000000001" }, { id: "b", g: "now", n: "B", ph: "01000000002" }, { id: "gone", g: "now", n: "C", ph: "01000000003", movedToTab: "next" }, { id: "old", g: "done", n: "D", ph: "01000000004" },
+        { id: "a2", g: "now", n: "A", ph: "01000000001", movedToTab: "renewals", formerAt: 1, copiedFromStudentId: "a" }, { id: "old2", g: "done", n: "D", ph: "01000000004", movedToTab: "renewals", formerAt: 1, copiedFromStudentId: "old" }] };
+    assert.deepEqual(teacherVisibleStudents(data).map((item) => item.id), ["a", "b"], "a next-round copy never hides a student who is studying now from the teacher");
+  }
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
   const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot, extraSlotClashes } = require(join(tempRoot, "domain/teacher-availability.js"));
   const { customerStage, findLiveDuplicates, hasActiveStudentEnrollment, endedPrivateWithoutPlace, outsideDuplicates } = require(join(tempRoot, "domain/customer-stage.js"));
