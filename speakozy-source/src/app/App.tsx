@@ -12,7 +12,7 @@ import { allTeacherScheduleConflicts, cancelSession, durationHours, ensureEightA
 import { addTeacherExtraSlot, extraSlotClashes, minutesToTime, removeTeacherExtraSlot, saveTeacherWorkDays, slotAppliesOn, teacherExtraSlots, teacherWeek, teacherWorkDays } from "../domain/teacher-availability";
 import { isGroupOperationalToday } from "../domain/lifecycle";
 import { studentJourney } from "../domain/student-journey";
-import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord } from "../domain/customer-stage";
+import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord, isListedInFormerCustomers } from "../domain/customer-stage";
 import { dissolveFormingGroup, enrolInForming, formingGroups, formingRoster, moveFormingToRound, newFormingGroup } from "../domain/forming";
 import { retentionByMonth } from "../domain/retention";
 import { dataQualityIssues } from "../domain/data-quality";
@@ -1884,13 +1884,6 @@ function displayStudentName(student: Student, data: AcademyData): string {
 
 function archiveRelatedLeads(data: AcademyData, student: Student, stamp = Date.now()): void {
   data.l.filter((lead) => !lead.x && samePerson(student, lead)).forEach((lead) => { lead.x = 1; lead.xa = stamp; });
-}
-
-function isListedInFormerCustomers(student: Student, data: AcademyData): boolean {
-  // A student who is really studying now (running group or Private) is never hidden from it;
-  // any copy outside (former customers / next round / leads) is the one that gets hidden.
-  if (isActiveStudentEnrollment(student, data)) return false;
-  return data.m.some((copy) => copy.movedToTab === "renewals" && copy.copiedFromStudentId === student.id);
 }
 
 function leadHasStudentRecord(lead: Lead, data: AcademyData): boolean {

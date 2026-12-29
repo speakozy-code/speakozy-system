@@ -1,3 +1,4 @@
+import { teacherVisibleStudents } from "../domain/customer-stage";
 import { createUserWithEmailAndPassword, getAuth, signOut, type User } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 import { getApps, initializeApp } from "firebase/app";
@@ -699,8 +700,7 @@ export class CloudRepository {
       const groups = data.g.filter((group) => !group.x && (Boolean(group.p) || allowedRounds.has(group.r)));
       // Teacher projections must preserve enrollment state. If moved/archived flags are
       // stripped, a student removed by the owner reappears in the teacher roster.
-      const students = data.m.filter((student) => !student.x && isEnrolledStudent(student)
-        && !data.m.some((copy) => !copy.x && copy.movedToTab === "renewals" && copy.copiedFromStudentId === student.id));
+      const students = teacherVisibleStudents(data);
       await Promise.all(users.docs.map(async (userSnapshot) => {
         const userDocument = userSnapshot.data() as UserDocument;
         if (userDocument.role !== "teacher" || !userDocument.teacherName) return;
