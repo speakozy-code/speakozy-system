@@ -1956,8 +1956,10 @@ function FormingGroupCard({ group, data, profile, available, startAdding, focuse
   const [query, setQuery] = useState("");
   const [message, setMessage] = useState("");
   const [draftGroup, setDraftGroup] = useState({ lv: group.lv ?? "", nt: String(group.nt ?? "") });
+  // Closed by default. A group just created, or opened from a notice, search or the student list, starts open.
+  const [open, setOpen] = useState(startAdding || focused);
   const cardRef = useRef<HTMLElement | null>(null);
-  useEffect(() => { if (focused) cardRef.current?.scrollIntoView({ block: "start" }); }, [focused]);
+  useEffect(() => { if (focused) { setOpen(true); cardRef.current?.scrollIntoView({ block: "start" }); } }, [focused]);
   const rounds = live(data.r).filter((round) => isRoundActive(data, round.id));
   const [roundId, setRoundId] = useState(() => rounds.some((round) => round.id === data.cur) ? data.cur : rounds[0]?.id ?? "");
   const roster = formingRoster(data, group.id);
@@ -1981,8 +1983,9 @@ function FormingGroupCard({ group, data, profile, available, startAdding, focuse
     if (!window.confirm(`إلغاء جروب ${group.lv} اللي بيتجمع؟ الطلاب هيرجعوا لعملاء الراوند الجاي.`)) return;
     run((draft) => dissolveFormingGroup(draft, group.id, uid), "تم إلغاء الجروب، والطلاب رجعوا لعملاء الراوند الجاي.");
   };
-  return <section ref={cardRef} className="section forming-card" id={`forming-${group.id}`}>
-    <div className="section-head"><div><h2>{group.lv}{group.nt ? ` · ${group.nt}` : ""}</h2><p>{studentCountAr(roster.length)}{canPay && roster.length > 0 ? unpaid ? ` · ${unpaid} لسه مدفعوش` : " · كله دفع" : ""}</p></div></div>
+  return <details className="accordion forming-card" id={`forming-${group.id}`} open={open} onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
+    <summary ref={cardRef} className="accordion__summary"><span className="group-choice__colour" style={{ background: colourForGroup(group) }} /><div className="grow"><h3>{group.lv}{group.nt ? ` · ${group.nt}` : ""}</h3></div>{canPay && roster.length > 0 && <span className={`tag ${unpaid ? "tag--danger" : ""}`}>{unpaid ? `${unpaid} لسه مدفعوش` : "كله دفع"}</span>}<span className="tag tag--muted">{studentCountAr(roster.length)}</span><ChevronDown size={17} /></summary>
+    <div className="accordion__body">
     <div className="toolbar"><button className="btn btn--small" disabled={!roster.length} onClick={() => toggle("move")}>نقل لتبويب الجروبات</button><button className="btn btn--ghost btn--small" aria-expanded={panel === "add"} onClick={() => toggle("add")}><Plus size={14} />{panel === "add" ? "إغلاق الإضافة" : "إضافة طالب"}</button>{phones.length > 0 && <button className="btn btn--ghost btn--small" onClick={() => void safeCopy(phones.join("\n"))}><Copy size={13} />نسخ الأرقام</button>}<button className="btn btn--ghost btn--small" onClick={() => { setDraftGroup({ lv: group.lv ?? "", nt: String(group.nt ?? "") }); toggle("edit"); }}>تعديل</button><button className="btn btn--ghost btn--small" onClick={dissolve}>إلغاء الجروب</button></div>
     {panel === "move" && <div className="forming-panel grid-form"><div className="field"><label htmlFor={`forming-round-${group.id}`}>هينزل في راوند</label><select id={`forming-round-${group.id}`} value={roundId} onChange={(event) => setRoundId(event.target.value)}>{!rounds.length && <option value="">مفيش راوند شغال</option>}{rounds.map((round) => <option key={round.id} value={round.id}>{roundName(round)}</option>)}</select></div><button className="btn" disabled={!roundId} onClick={() => { if (run((draft) => moveFormingToRound(draft, group.id, roundId), "تم نقل الجروب كله لتبويب الجروبات. كمّل المدرس والمواعيد.")) onMoved(group.id); }}>نقل الجروب كله ({roster.length})</button></div>}
     {panel === "edit" && <div className="forming-panel grid-form"><div className="field"><label>المستوى</label><select aria-label="مستوى الجروب" value={draftGroup.lv} onChange={(event) => setDraftGroup({ ...draftGroup, lv: event.target.value })}>{LEVELS.map((item) => <option key={item}>{item}</option>)}</select></div><div className="field span-2"><label>ملاحظة</label><input aria-label="ملاحظة الجروب" value={draftGroup.nt} onChange={(event) => setDraftGroup({ ...draftGroup, nt: event.target.value })} /></div><button className="btn" onClick={() => { commit((draft) => { const target = draft.g.find((item) => item.id === group.id); if (target) Object.assign(target, { lv: draftGroup.lv, nt: draftGroup.nt.trim() }); }, "تم حفظ التعديل."); setLevel(draftGroup.lv); setPanel(""); }}>حفظ</button></div>}
@@ -1995,7 +1998,8 @@ function FormingGroupCard({ group, data, profile, available, startAdding, focuse
     </div>}
     {message && <p className="notice notice--warning" role="status">{message}</p>}
     <div className="roster">{roster.map((student, index) => <StudentRow key={student.id} student={student} index={index} canEditPayment={canPay} canEditRenewal commit={commit} data={data} showLevelCount startOpen={!initialIds.has(student.id)} />)}</div>
-  </section>;
+    </div>
+  </details>;
 }
 
 function LeadsView({ data, bucket, commit }: { data: AcademyData; bucket: "next" | "leads"; commit: Commit }) {
