@@ -642,4 +642,4 @@ button.teacher-free__slot.is-free:hover { background: #cdf1da; }
 .forming-panel .forming-row{background:#fff}.forming-panel .search-input{max-width:none}
 .forming-list--results{max-height:340px;overflow:auto;overscroll-behavior:contain}
 .forming-filter{margin:12px 0 0}.forming-filter .search-input{flex:1 1 200px}
-.forming-card>.roster{margin-top:12px}
+.forming-card>.accordion__body{padding-top:13px}
