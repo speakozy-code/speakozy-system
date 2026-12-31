@@ -14,6 +14,7 @@ import { isGroupOperationalToday } from "../domain/lifecycle";
 import { studentJourney } from "../domain/student-journey";
 import { endedPrivateWithoutPlace, hasActiveStudentEnrollment, isActiveStudentEnrollment, outsideDuplicates, personPhone, phoneMatches, samePerson, sameStudentIdentity, studentCodeFor, type PersonRecord, isListedInFormerCustomers } from "../domain/customer-stage";
 import { dissolveFormingGroup, enrolInForming, formingGroups, formingRoster, moveFormingToRound, newFormingGroup } from "../domain/forming";
+import { foldArabic, matchesSearchWords } from "../domain/search";
 import { retentionByMonth } from "../domain/retention";
 import { dataQualityIssues } from "../domain/data-quality";
 import { applyDuplicateCleanup, cleanupBatches, planDuplicateCleanup, REASON_LABELS, undoDuplicateCleanup } from "../domain/duplicate-cleanup";
@@ -523,7 +524,7 @@ function AppShell() {
     const group = data.g.find((item) => item.id === student?.g);
     const rawDestination = notice.targetTab ?? student?.movedToTab ?? (student?.formerAt ? "renewals" : groupTab(group));
     const destination = rawDestination === "renewals" ? "next" : rawDestination;
-    if (destination === "groups" || destination === "private") setSelectedGroup(student?.g ?? notice.groupId ?? "");
+    if (destination === "groups" || destination === "private" || destination === "forming") setSelectedGroup(student?.g ?? notice.groupId ?? "");
     setNoticeFocus({ kind: "student", id: notice.studentId });
     chooseTab(destination);
   };
@@ -592,7 +593,7 @@ function AppShell() {
       {tab === "report" && <ReportView data={data} profile={profile} onOpenAttendance={openAttendance} />}
       {tab === "groups" && profile.role !== "teacher" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate={false} selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
       {tab === "private" && <GroupsView data={data} profile={profile} teacherAccounts={academy.teacherAccounts} isPrivate selectedGroup={selectedGroup} onSelected={setSelectedGroup} onOpenAttendance={openAttendance} commit={academy.commit} />}
-      {tab === "forming" && (profile.role === "owner" || profile.role === "admin") && <FormingView data={data} profile={profile} focusId={selectedGroup} commit={academy.commit} onMoved={(id) => { setSelectedGroup(id); setGroupFocusId(id); chooseTab("groups"); }} />}
+      {tab === "forming" && (profile.role === "owner" || profile.role === "admin") && <FormingView data={data} profile={profile} focusId={selectedGroup} onFocusClosed={() => setSelectedGroup("")} commit={academy.commit} onMoved={(id) => { setSelectedGroup(id); setGroupFocusId(id); chooseTab("groups"); }} />}
       {tab === "next" && <LeadsView data={data} bucket="next" commit={academy.commit} />}
       {tab === "leads" && <LeadsView data={data} bucket="leads" commit={academy.commit} />}
       {tab === "attendance" && <AttendanceView data={data} profile={profile} initialGroup={selectedGroup} onSelected={setSelectedGroup} setAttendance={academy.setAttendance} commit={academy.commit} />}
@@ -605,7 +606,7 @@ function AppShell() {
       </fieldset>
     </main>
     {noticesOpen && <Overlay className="popover-overlay" style={{ top: noticePosition.top, right: noticePosition.right }} onClose={() => setNoticesOpen(false)}><div className="popover notification-popover"><div className="popover__head"><h2>الإشعارات</h2>{profile?.role === "owner" && notices.length > 0 && <button className="btn btn--danger btn--small" onClick={clearAllNotices}>مسح كل الإشعارات</button>}<button className="btn btn--ghost btn--icon" onClick={() => setNoticesOpen(false)} aria-label="إغلاق"><X size={17} /></button></div>{notices.length === 0 ? <div className="empty">لا توجد إشعارات تحتاج إجراء الآن.</div> : notices.map((notice) => <div className="notice-row" key={notice.id}><h3 className={notice.studentId || notice.leadId || notice.groupId ? "notice-row__title--tappable" : undefined} onClick={() => (notice.studentId || notice.leadId || notice.groupId) && openNoticeCard(notice)}>{notice.title}</h3><p>{notice.description}</p>{notice.phone && <button type="button" className="notification-phone-link" dir="ltr" onClick={() => openNoticeCard(notice)} aria-label={`فتح كارت ${notice.title} برقم ${notice.phone}`}>{notice.phone}</button>}<div className="notice-row__actions"><button className="btn btn--ghost btn--small" disabled={!notice.phone} onClick={() => notice.phone && void safeCopy(notice.phone).then(() => academy.setToast({ text: "تم نسخ الرقم.", tone: "success" }))}><Copy size={13} />نسخ الرقم</button><button className="btn btn--small" onClick={() => doneNotice(notice)}>تمت المتابعة</button><button className="btn btn--ghost btn--small" disabled={!notice.studentId && !notice.leadId && !notice.groupId} onClick={() => openNoticeCard(notice)}>{notice.studentId || notice.leadId ? "مكان العميل" : "فتح الجروب"}</button></div></div>)}</div></Overlay>}
-    {searchOpen && <SearchOverlay data={data} profile={profile} onClose={() => setSearchOpen(false)} onGroup={(id, isPrivate) => { setSelectedGroup(id); setGroupFocusId(id); chooseTab(isPrivate ? "private" : "groups"); }} onStudent={(student) => openNoticeCard({ id: `search-${student.id}`, kind: "student", title: student.n || "طالب", description: "", phone: student.ph, studentId: student.id, groupId: student.g })} onLead={(lead) => { setNoticeFocus({ kind: "lead", id: lead.id }); chooseTab(leadBucket(lead)); }} />}
+    {searchOpen && <SearchOverlay data={data} profile={profile} onClose={() => setSearchOpen(false)} onGroup={(id) => { setNoticeFocus(null); selectNoticeGroup(id); }} onStudent={(student) => openNoticeCard({ id: `search-${student.id}`, kind: "student", title: student.n || "طالب", description: "", phone: student.ph, studentId: student.id, groupId: student.g })} onLead={(lead) => { setNoticeFocus({ kind: "lead", id: lead.id }); chooseTab(leadBucket(lead)); }} />}
     {academy.toast && <div className={`toast ${academy.toast.tone}`} role="status">{academy.toast.tone === "success" ? <Check size={17} /> : <BellRing size={17} />}<span>{academy.toast.text}</span></div>}
     {showScrollTop && <button type="button" className="scroll-top-button" aria-label="الرجوع لأول الصفحة" title="الرجوع لأول الصفحة" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}><ArrowUp size={19} /><span>أعلى الصفحة</span></button>}
   </div>;
@@ -1057,6 +1058,8 @@ function GroupsView({ data, profile, teacherAccounts, isPrivate, selectedGroup, 
   const monthRoundName = (id: string) => roundName(data.r.find((round) => round.id === id));
   const groups = nonArchivedGroups(data).filter((group) => {
     if (profile.role !== "teacher" && Boolean(group.p) !== isPrivate) return false;
+    // Opened from search or a notice: always listed, whatever the month and round filters say.
+    if (profile.role !== "teacher" && group.id === selectedGroup) return true;
     if (isPrivate) {
       const students = live(data.m).filter((student) => student.g === group.id);
       if (students.length && students.every((student) => !isActiveStudentEnrollment(student, data) || isListedInFormerCustomers(student, data)) && !endedPrivateWithoutPlace(group.id, data)) return false;
@@ -1921,7 +1924,7 @@ function waitingCustomers(data: AcademyData): { formerCustomers: Student[]; lead
   return { formerCustomers, leadPool };
 }
 
-function FormingView({ data, profile, commit, onMoved, focusId }: { data: AcademyData; profile: Profile; commit: Commit; onMoved: (groupId: string) => void; focusId: string }) {
+function FormingView({ data, profile, commit, onMoved, focusId, onFocusClosed }: { data: AcademyData; profile: Profile; commit: Commit; onMoved: (groupId: string) => void; focusId: string; onFocusClosed: () => void }) {
   const [adding, setAdding] = useState(false);
   const [level, setLevel] = useState("");
   const [note, setNote] = useState("");
@@ -1941,7 +1944,7 @@ function FormingView({ data, profile, commit, onMoved, focusId }: { data: Academ
       <div className="field span-2"><label htmlFor="forming-note">ملاحظة (اختياري)</label><input id="forming-note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="مثال: عايزين بالليل" /></div>
       <button className="btn" type="submit">فتح الجروب</button>
     </form></section>}
-    {groups.length ? groups.map((group) => <FormingGroupCard key={group.id} group={group} data={data} profile={profile} available={available} startAdding={group.id === created} focused={group.id === focusId} commit={commit} onMoved={onMoved} />) : <section className="section"><div className="empty">مفيش جروبات بتتجمع دلوقتي. دوس «جروب جديد» وابدأ ضيف الطلاب.</div></section>}
+    {groups.length ? groups.map((group) => <FormingGroupCard key={group.id} group={group} data={data} profile={profile} available={available} startAdding={group.id === created} focused={group.id === focusId} onFocusClosed={onFocusClosed} commit={commit} onMoved={onMoved} />) : <section className="section"><div className="empty">مفيش جروبات بتتجمع دلوقتي. دوس «جروب جديد» وابدأ ضيف الطلاب.</div></section>}
   </>;
 }
 
@@ -1949,7 +1952,7 @@ function studentCountAr(count: number): string {
   return count === 0 ? "لسه مفيش طلاب" : count === 1 ? "طالب واحد" : count === 2 ? "طالبين" : count <= 10 ? `${count} طلاب` : `${count} طالب`;
 }
 
-function FormingGroupCard({ group, data, profile, available, startAdding, focused, commit, onMoved }: { group: AcademyGroup; data: AcademyData; profile: Profile; available: Array<Lead | Student>; startAdding: boolean; focused: boolean; commit: Commit; onMoved: (groupId: string) => void }) {
+function FormingGroupCard({ group, data, profile, available, startAdding, focused, onFocusClosed, commit, onMoved }: { group: AcademyGroup; data: AcademyData; profile: Profile; available: Array<Lead | Student>; startAdding: boolean; focused: boolean; onFocusClosed: () => void; commit: Commit; onMoved: (groupId: string) => void }) {
   const [panel, setPanel] = useState<"" | "add" | "move" | "edit">(startAdding ? "add" : "");
   const [addBy, setAddBy] = useState<"level" | "manual">("level");
   const [level, setLevel] = useState(group.lv ?? "");
@@ -1983,7 +1986,7 @@ function FormingGroupCard({ group, data, profile, available, startAdding, focuse
     if (!window.confirm(`إلغاء جروب ${group.lv} اللي بيتجمع؟ الطلاب هيرجعوا لعملاء الراوند الجاي.`)) return;
     run((draft) => dissolveFormingGroup(draft, group.id, uid), "تم إلغاء الجروب، والطلاب رجعوا لعملاء الراوند الجاي.");
   };
-  return <details className="accordion forming-card" id={`forming-${group.id}`} open={open} onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}>
+  return <details className="accordion forming-card" id={`forming-${group.id}`} open={open} onToggle={(event) => { const isOpen = (event.currentTarget as HTMLDetailsElement).open; setOpen(isOpen); if (!isOpen && open && focused) onFocusClosed(); }}>
     <summary ref={cardRef} className="accordion__summary"><span className="group-choice__colour" style={{ background: colourForGroup(group) }} /><div className="grow"><h3>{group.lv}{group.nt ? ` · ${group.nt}` : ""}</h3></div>{canPay && roster.length > 0 && <span className={`tag ${unpaid ? "tag--danger" : ""}`}>{unpaid ? `${unpaid} لسه مدفعوش` : "كله دفع"}</span>}<span className="tag tag--muted">{studentCountAr(roster.length)}</span><ChevronDown size={17} /></summary>
     <div className="accordion__body">
     <div className="toolbar"><button className="btn btn--small" disabled={!roster.length} onClick={() => toggle("move")}>نقل لتبويب الجروبات</button><button className="btn btn--ghost btn--small" aria-expanded={panel === "add"} onClick={() => toggle("add")}><Plus size={14} />{panel === "add" ? "إغلاق الإضافة" : "إضافة طالب"}</button>{phones.length > 0 && <button className="btn btn--ghost btn--small" onClick={() => void safeCopy(phones.join("\n"))}><Copy size={13} />نسخ الأرقام</button>}<button className="btn btn--ghost btn--small" onClick={() => { setDraftGroup({ lv: group.lv ?? "", nt: String(group.nt ?? "") }); toggle("edit"); }}>تعديل</button><button className="btn btn--ghost btn--small" onClick={dissolve}>إلغاء الجروب</button></div>
@@ -3182,13 +3185,18 @@ function SearchOverlay({ data, profile, onClose, onGroup, onStudent, onLead }: {
     const listedIds = new Set(data.m.filter((copy) => copy.movedToTab === "renewals" && copy.copiedFromStudentId).map((copy) => copy.copiedFromStudentId));
     const liveStudents = live(data.m);
     const activeIds = new Set(liveStudents.filter((student) => isActiveStudentEnrollment(student, data)).map((student) => student.id));
-    const visibleGroups = archivedTeacher ? [] : activeGroups(data).filter((group) => (profile.role !== "teacher" || normalise(group.tc) === normalise(profile.teacherName))
+    // Staff also find stopped groups, groups of stopped rounds and the ones still being gathered.
+    const allGroups = profile.role === "teacher" ? activeGroups(data) : [...nonArchivedGroups(data), ...formingGroups(data)];
+    const visibleGroups = archivedTeacher ? [] : allGroups.filter((group) => (profile.role !== "teacher" || normalise(group.tc) === normalise(profile.teacherName))
       && (!group.p || !liveStudents.some((student) => student.g === group.id) || liveStudents.some((student) => student.g === group.id && activeIds.has(student.id) && !listedIds.has(student.id))));
     const visibleIds = new Set(visibleGroups.map((group) => group.id));
     const formerStudents = profile.role === "teacher" ? [] : formerCustomerRows(data).filter((student) => !hasActiveStudentEnrollment(student, data));
     const formerStudentIds = new Set(formerStudents.map((student) => student.id));
     const searchableStudents = archivedTeacher ? [] : liveStudents.filter((student) => {
       if (formerStudentIds.has(student.id)) return true;
+      // Someone in a stopped group has no other card: show that one unless they also appear elsewhere.
+      if (profile.role !== "teacher" && visibleIds.has(student.g) && !activeIds.has(student.id) && isEnrolledStudent(student) && !hasActiveStudentEnrollment(student, data)
+        && data.g.some((group) => group.id === student.g && group.on === false)) return !formerStudents.some((former) => sameStudentIdentity(former, student));
       return visibleIds.has(student.g) && activeIds.has(student.id) && !listedIds.has(student.id);
     });
     const leadPool = profile.role === "teacher" ? [] : uniqueLeads(live(data.l)).filter((lead) => !formerStudents.some((student) => samePerson(student, lead)));
@@ -3200,7 +3208,9 @@ function SearchOverlay({ data, profile, onClose, onGroup, onStudent, onLead }: {
   const sources = STUDENT_SOURCES;
   const canFilterPayments = canSeeStudentPayments(profile.role);
   const canFilterRenewals = profile.role !== "teacher";
-  const matchesText = (value: string) => !text || value.toLocaleLowerCase().includes(text);
+  const matchesText = (value: string) => !text || foldArabic(value).includes(foldArabic(text));
+  const groupState = (group: AcademyGroup) => isFormingGroup(group) ? "بيتجمع" : group.on === false ? "موقوف" : !group.p && !isRoundActive(data, group.r) ? "راوند متوقف" : !isGroupOperationalToday(group) ? "خلص" : "";
+  const groupRound = (group: AcademyGroup) => { const round = data.r.find((item) => item.id === group.r); return round ? roundName(round) : ""; };
   const matchesPersonText = (name: string, phone: string, extra = "") => matchesText(`${name} ${phone} ${extra}`)
     || Boolean(!isStudentCodeQuery(text) && phoneMatches(phone, text));
   const studentsForGroup = (group: AcademyGroup) => live(data.m).filter((student) => student.g === group.id);
@@ -3215,7 +3225,8 @@ function SearchOverlay({ data, profile, onClose, onGroup, onStudent, onLead }: {
     && (!teacherFilter || normalise(group.tc) === normalise(teacherFilter))
     && (!kindFilter || kindFilter === "group" && !group.p || kindFilter === "private" && Boolean(group.p))
     && acceptsRosterFilters(group));
-  const groups = eligibleGroups.filter((group) => !group.p && matchesText(`${displayGroupLabel(group, data)} ${teacherDisplayName(data, group.tc)}`)).slice(0, 15);
+  const groups = eligibleGroups.filter((group) => !group.p && matchesSearchWords(`جروب ${displayGroupLabel(group, data)} ${group.tc ?? ""} ${groupRound(group)} ${groupState(group)} ${isFormingGroup(group) ? "بتتجمع" : ""} ${group.nt ?? ""}`, text))
+    .sort((a, b) => Number(Boolean(groupState(a))) - Number(Boolean(groupState(b))) || Number(isFormingGroup(b)) - Number(isFormingGroup(a)) || String(b.s ?? "").localeCompare(String(a.s ?? ""))).slice(0, 40);
   const students = !archivedTeacher ? searchableStudents.filter((student) => {
     const group = data.g.find((item) => item.id === student.g);
     return (!roundFilter || group?.r === roundFilter)
@@ -3246,7 +3257,7 @@ function SearchOverlay({ data, profile, onClose, onGroup, onStudent, onLead }: {
       {canFilterPayments && <select aria-label="حالة الدفع" value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)}><option value="">كل حالات الدفع</option><option value="0">غير مدفوع</option><option value="1">مدفوع بالكامل</option><option value="2">مدفوع جزئيًا</option></select>}
     </div>
     {activeFilters && <div className="card-list" style={{ marginTop: 12 }}>
-      {groups.map((group) => <button className="entity-card" key={group.id} onClick={() => { onGroup(group.id, Boolean(group.p)); onClose(); }}><h3>{displayGroupLabel(group, data)}</h3><p>{group.p ? "Private" : "جروب"} · {teacherDisplayName(data, group.tc)} · {group.r ? roundName(data.r.find((round) => round.id === group.r)) : ""}</p></button>)}
+      {groups.map((group) => <button className="entity-card" key={group.id} onClick={() => { onGroup(group.id, Boolean(group.p)); onClose(); }}><h3>{displayGroupLabel(group, data)}{groupState(group) && <span className={`tag level-mismatch ${isFormingGroup(group) ? "" : "tag--muted"}`}>{groupState(group)}</span>}</h3><p>{["جروب", isFormingGroup(group) ? String(group.nt ?? "") : teacherDisplayName(data, group.tc), groupRound(group), studentCountAr(studentsForGroup(group).filter(isEnrolledStudent).length)].filter(Boolean).join(" · ")}</p></button>)}
       {students.map((student) => { const group = data.g.find((item) => item.id === student.g); return <button className="entity-card" key={student.id} onClick={() => { onStudent(student); onClose(); }}><h3>{displayStudentName(student, data)}</h3><p>طالب · <bdi className="phone-number" dir="ltr">{student.ph || "بدون رقم"}</bdi> · <bdi dir="ltr">{studentCodeFor(student)}</bdi> · {studentKindLabel(studentKind(student))} · {studentSourceLabel(student)}{profile.role !== "teacher" ? ` · ${studentRenewalLabel(student)}${canFilterPayments ? ` · ${studentPaymentLabel(student)}` : ""}` : ""} · {group?.p || student.enrollmentType === "private" ? "Private" : "جروب"}</p></button>; })}
       {leads.map((lead) => <button className="entity-card" key={lead.id} onClick={() => { onLead(lead); onClose(); }}><h3>{lead.n || "بدون اسم"}</h3><p>ليد · <bdi className="phone-number" dir="ltr">{lead.ph || "بدون رقم"}</bdi> · <bdi dir="ltr">{studentCodeFor(lead)}</bdi> · {studentSourceLabel(lead)}</p></button>)}
       {!groups.length && !students.length && !leads.length && <div className="empty">لا توجد نتائج مطابقة.</div>}

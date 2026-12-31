@@ -21,6 +21,7 @@ const modules = [
   ["src/domain/retention.ts", "domain/retention.js"],
   ["src/domain/customer-stage.ts", "domain/customer-stage.js"],
   ["src/domain/forming.ts", "domain/forming.js"],
+  ["src/domain/search.ts", "domain/search.js"],
   ["src/domain/student-journey.ts", "domain/student-journey.js"],
   ["src/domain/teacher-availability.ts", "domain/teacher-availability.js"],
   ["src/domain/duplicate-cleanup.ts", "domain/duplicate-cleanup.js"],
@@ -98,6 +99,13 @@ try {
       m: [{ id: "a", g: "now", n: "A", ph: "01000000001" }, { id: "b", g: "now", n: "B", ph: "01000000002" }, { id: "gone", g: "now", n: "C", ph: "01000000003", movedToTab: "next" }, { id: "old", g: "done", n: "D", ph: "01000000004" },
         { id: "a2", g: "now", n: "A", ph: "01000000001", movedToTab: "renewals", formerAt: 1, copiedFromStudentId: "a" }, { id: "old2", g: "done", n: "D", ph: "01000000004", movedToTab: "renewals", formerAt: 1, copiedFromStudentId: "old" }] };
     assert.deepEqual(teacherVisibleStudents(data).map((item) => item.id), ["a", "b"], "a next-round copy never hides a student who is studying now from the teacher");
+  }
+  {
+    const { matchesSearchWords: found } = require(join(tempRoot, "domain/search.js"));
+    const pre1 = "جروب Pre 1 · السبت والثلاثاء · 8:00 PM Ahmed Mid December موقوف";
+    for (const query of ["pre1", "Pre 1", "PRE  1", "ahmed pre 1", "december", "السبت", "موقوف", "جروب"]) assert.ok(found(pre1, query), query);
+    for (const query of ["e1", "E 1", "pre 2", "mariam"]) assert.ok(!found(pre1, query), query);
+    assert.ok(found("جروب E1", "e 1"));
   }
   const { studentJourney } = require(join(tempRoot, "domain/student-journey.js"));
   const { saveTeacherWorkDays, teacherWeek, addTeacherExtraSlot, removeTeacherExtraSlot, extraSlotClashes } = require(join(tempRoot, "domain/teacher-availability.js"));
